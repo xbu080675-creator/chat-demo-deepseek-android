@@ -112,8 +112,8 @@ jobs:
           if [[ -n "$ANDROID_SIGNING_BUNDLE" ]]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            if [[ "$PUBLISH" == 'true' ]]; then echo 'Fixed signing secret required for release'; exit 1; fi
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo 'Missing ANDROID_SIGNING_BUNDLE; refusing to produce an APK with a temporary signature'
+            exit 1
           fi
 
       - name: Assemble APK
