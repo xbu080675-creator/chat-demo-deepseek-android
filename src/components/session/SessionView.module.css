@@ -68,3 +68,8 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+@media (max-width: 767px) {
+  .inputContainer { max-width: calc(100% - 24px); padding-bottom: 8px; }
+  .caveat { padding: 4px 0 0; font-size: 10px; }
+}

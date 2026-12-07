@@ -500,3 +500,10 @@
     max-width: 100%;
   }
 }
+
+@media (max-width: 767px) {
+  .dialog { align-self: stretch; height: 100%; max-height: none; border-radius: 0; padding: 14px 16px 12px; }
+  .navigation { margin: 4px -4px; }
+  .content { padding-top: 12px; margin-right: -16px; padding-right: 16px; }
+  .themeOption { min-width: 84px; height: 65px; padding: 12px 8px; }
+}

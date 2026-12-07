@@ -1,34 +1,26 @@
-import { IconMenuOutline20, IconNewChatOutline20 } from '../base/icons.js'
+import { IconMenuOutline20, IconNewChatOutline20, IconPlayMediaOutline16 } from '../base/icons.js'
 import { useTranslate } from '../../i18n/index.js'
 import { newChat } from '../../services/chat/store.js'
+import { useSettings } from '../../services/settings.js'
+import { stopReadAloud, useReadAloud } from '../../services/speech/readAloud.js'
 import { IconButton } from '../base/IconButton.js'
 import { openMobileSider } from '../sider/mobileSiderState.js'
+import { openSettings } from '../settings/settingsDialogState.js'
 import styles from './MobileHeader.module.css'
 
-/** 移动端顶栏：左侧菜单打开侧边栏；会话页再显示标题与开启新对话 */
 export const MobileHeader = ({ title }: { title?: string }) => {
   const t = useTranslate()
+  const model = useSettings((state) => state.provider.model)
+  const reading = useReadAloud((state) => state.status !== 'idle')
   return (
     <div className={styles.header}>
-      <IconButton
-        size="xl"
-        tone="primary"
-        icon={<IconMenuOutline20 />}
-        aria-label={t('expandSiderbarButton')}
-        onClick={openMobileSider}
-      />
-      {title === undefined ? null : (
-        <>
-          <div className={styles.title}>{title}</div>
-          <IconButton
-            size="xl"
-            tone="primary"
-            icon={<IconNewChatOutline20 />}
-            aria-label={t('newChat')}
-            onClick={newChat}
-          />
-        </>
-      )}
+      <IconButton size="xl" tone="primary" icon={<IconMenuOutline20 />} aria-label={t('expandSiderbarButton')} onClick={openMobileSider} />
+      <button type="button" className={styles.title} onClick={() => openSettings('data')} aria-label="Model / API">
+        {title && <span>{title}</span>}
+        <small>{model} ▾</small>
+      </button>
+      {reading ? <IconButton size="xl" tone="primary" icon={<IconPlayMediaOutline16 />} aria-label={t('ttsStop')} onClick={stopReadAloud} /> : null}
+      <IconButton size="xl" tone="primary" icon={<IconNewChatOutline20 />} aria-label={t('newChat')} onClick={newChat} />
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ApiError, verifyApiKey } from '../../services/api/client.js'
 import { classifyApiError } from '../../services/api/errors.js'
 import { setApiKey, useSettings } from '../../services/settings.js'
@@ -10,6 +10,9 @@ export const useApiKeyForm = (onSaved?: () => void) => {
   const [value, setValue] = useState('')
   const [verifying, setVerifying] = useState(false)
   const [failure, setFailure] = useState<{ cause: unknown } | null>(null)
+  const providerMode = useSettings((state) => state.provider.mode)
+  const providerBase = useSettings((state) => state.provider.baseUrl)
+  useEffect(() => { setValue(''); setFailure(null) }, [providerMode, providerBase])
   const cause = failure?.cause
   const error =
     failure === null

@@ -41,6 +41,8 @@ const applyTheme = (theme: Theme) => {
     body.removeAttribute('data-ds-dark-theme')
   }
   document.documentElement.style.colorScheme = theme
+  const native = (window as Window & { Capacitor?: { Plugins?: { ChatDemoBars?: { setTheme: (options: { dark: boolean }) => Promise<void> } } } }).Capacitor
+  void native?.Plugins?.ChatDemoBars?.setTheme({ dark: theme === 'dark' }).catch(() => {})
   // 首次背景色同步在样式表加载完成后执行，适配 WebKit 的 defer 脚本执行顺序。
   if (document.readyState === 'complete') {
     syncPageBackground()

@@ -171,3 +171,7 @@
     transform: rotate(360deg);
   }
 }
+
+@media (max-width: 767px) {
+  .button { border: 1.5px solid currentColor; width: 34px; height: 34px; }
+}

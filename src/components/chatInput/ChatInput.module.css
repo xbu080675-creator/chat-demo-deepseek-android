@@ -330,3 +330,14 @@
     cursor: not-allowed;
   }
 }
+
+@media (max-width: 767px) {
+  .wrapper { border-radius: 26px; --input-padding-top: 15px; }
+  .textarea, .mirror { padding-inline: 16px; }
+  .functionRow { padding: 9px 10px 10px; gap: 4px; }
+  .toggles { gap: 5px; }
+  .toggle { padding: 0 8px; height: 32px; font-size: 12px; gap: 3px; }
+  .right { gap: 2px; }
+  .right > button:first-child:not(.sendButton) { order: 2; }
+  .sendButton { order: 3; margin-left: 2px; }
+}

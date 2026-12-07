@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { checkForUpdate } from '../services/updates.js'
 import { useTranslate } from '../i18n/index.js'
 import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
@@ -71,6 +72,9 @@ export const App = () => {
     void initChat()
     // 首次打开先在设置里输入 API Key
     ensureApiKey()
+    void checkForUpdate().then((update) => {
+      if (update) showToast(useSettings.getState().locale === 'zh-CN' ? `发现新版本 v${update.version} · 请在设置中检查更新` : `New version v${update.version} · Check settings`)
+    }).catch(() => {})
   }, [])
 
   return (
