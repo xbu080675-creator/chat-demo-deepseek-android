@@ -5,42 +5,64 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.os.Build;
 import android.util.Base64;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.net.URL;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLException;
+import okhttp3.Call;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 @CapacitorPlugin(name = "ChatDemoChat")
 public class ChatDemoChatPlugin extends Plugin {
   private static final int MAX_STREAMS = 8;
   private static final int MAX_REQUEST = 64 * 1024 * 1024;
   private final ConcurrentHashMap<String, Stream> streams = new ConcurrentHashMap<>();
-  private final ExecutorService io = Executors.newCachedThreadPool();
+  private final ExecutorService io = Executors.newFixedThreadPool(MAX_STREAMS);
+  private final AtomicBoolean destroyed = new AtomicBoolean();
+  private final OkHttpClient client = new OkHttpClient.Builder()
+      .connectTimeout(30, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS)
+      .writeTimeout(120, TimeUnit.SECONDS).followRedirects(false)
+      .followSslRedirects(false).retryOnConnectionFailure(false).build();
+
   private static class Stream {
-    volatile HttpsURLConnection connection;
-    volatile InputStream input;
+    final Call call;
     final AtomicBoolean closed = new AtomicBoolean();
     final AtomicBoolean reading = new AtomicBoolean();
-    void close() {
-      closed.set(true);
-      HttpsURLConnection c = connection;
-      if (c != null) c.disconnect();
-      InputStream s = input;
-      if (s != null) try { s.close(); } catch (IOException ignored) {}
+    volatile Response response;
+    volatile InputStream input;
+    Stream(Call call) { this.call = call; }
+    void cancel() {
+      if (closed.compareAndSet(false, true)) call.cancel();
+    }
+    synchronized void release() {
+      Response res = response;
+      response = null;
+      input = null;
+      if (res != null) try { res.close(); } catch (RuntimeException ignored) {}
     }
   }
+
   private static String errorCode(Exception error) {
     if (error instanceof UnknownHostException) return "DNS";
     if (error instanceof SSLException) return "TLS";
@@ -48,9 +70,18 @@ public class ChatDemoChatPlugin extends Plugin {
     if (error instanceof ConnectException) return "CONNECT";
     return "IO";
   }
+
   private void dispose(String id, Stream stream) {
     streams.remove(id, stream);
-    stream.close();
+    stream.cancel();
+    stream.release();
+  }
+  private void submit(PluginCall call, String id, Stream stream, Runnable task) {
+    try { io.execute(task); }
+    catch (RejectedExecutionException error) {
+      dispose(id, stream);
+      call.reject("STREAM_CLOSED");
+    }
   }
 
   @PluginMethod public void openStream(PluginCall call) {
@@ -59,9 +90,9 @@ public class ChatDemoChatPlugin extends Plugin {
     String key = call.getString("key", "");
     String body = call.getString("body", "");
     boolean anthropic = Boolean.TRUE.equals(call.getBoolean("anthropic", false));
-    if (id.isEmpty() || id.length() > 128) { call.reject("INVALID_BODY"); return; }
+    if (destroyed.get()) { call.reject("STREAM_CLOSED"); return; }
+    if (id.isEmpty() || id.length() > 128 || body.isEmpty()) { call.reject("INVALID_BODY"); return; }
     if (key.isEmpty() || !key.matches("[!-~]+")) { call.reject("INVALID_KEY"); return; }
-    if (body.isEmpty()) { call.reject("INVALID_BODY"); return; }
     if (body.length() > MAX_REQUEST) { call.reject("REQUEST_TOO_LARGE"); return; }
     try {
       URI uri = new URI(raw);
@@ -72,44 +103,40 @@ public class ChatDemoChatPlugin extends Plugin {
         call.reject("INVALID_URL"); return;
       }
     } catch (Exception error) { call.reject("INVALID_URL"); return; }
-    Stream stream = new Stream();
+    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    if (bytes.length > MAX_REQUEST) { call.reject("REQUEST_TOO_LARGE"); return; }
+    Request request;
+    try {
+      Request.Builder builder = new Request.Builder().url(raw)
+          .header("Accept", "text/event-stream")
+          .post(RequestBody.create(bytes, MediaType.get("application/json")));
+      if (anthropic) builder.header("x-api-key", key).header("anthropic-version", "2023-06-01");
+      else builder.header("Authorization", "Bearer " + key);
+      request = builder.build();
+    } catch (Exception error) { call.reject("INVALID_BODY"); return; }
+    Stream stream = new Stream(client.newCall(request));
     synchronized (streams) {
-      if (streams.size() >= MAX_STREAMS || streams.putIfAbsent(id, stream) != null) {
-        call.reject("TOO_MANY_STREAMS"); return;
+      if (destroyed.get() || streams.size() >= MAX_STREAMS || streams.putIfAbsent(id, stream) != null) {
+        stream.cancel(); call.reject("TOO_MANY_STREAMS"); return;
       }
     }
-    io.execute(() -> {
+    submit(call, id, stream, () -> {
       try {
-        if (stream.closed.get()) throw new IOException();
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > MAX_REQUEST) { dispose(id, stream); call.reject("REQUEST_TOO_LARGE"); return; }
-        HttpsURLConnection c = (HttpsURLConnection) new URL(raw).openConnection();
-        stream.connection = c;
-        if (stream.closed.get()) throw new IOException();
-        c.setInstanceFollowRedirects(false);
-        c.setUseCaches(false);
-        c.setConnectTimeout(30000);
-        c.setReadTimeout(120000);
-        c.setRequestMethod("POST");
-        c.setDoOutput(true);
-        c.setFixedLengthStreamingMode(bytes.length);
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("Accept", "text/event-stream");
-        if (anthropic) {
-          c.setRequestProperty("x-api-key", key);
-          c.setRequestProperty("anthropic-version", "2023-06-01");
-        } else c.setRequestProperty("Authorization", "Bearer " + key);
-        try (OutputStream output = c.getOutputStream()) { output.write(bytes); }
-        if (stream.closed.get()) throw new IOException();
-        int status = c.getResponseCode();
-        if (status < 200 || status >= 300) {
-          dispose(id, stream);
-          call.reject("HTTP_" + status); return;
+        Response response = stream.call.execute();
+        synchronized (stream) {
+          stream.response = response;
+          if (stream.closed.get()) throw new IOException();
+          if (!response.isSuccessful()) {
+            int status = response.code();
+            dispose(id, stream);
+            call.reject("HTTP_" + status); return;
+          }
+          ResponseBody responseBody = response.body();
+          if (responseBody == null) throw new IOException();
+          stream.input = responseBody.byteStream();
         }
-        stream.input = c.getInputStream();
-        if (stream.closed.get()) throw new IOException();
         JSObject result = new JSObject();
-        result.put("contentType", c.getContentType() == null ? "" : c.getContentType());
+        result.put("contentType", response.header("Content-Type", ""));
         call.resolve(result);
       } catch (Exception error) {
         String code = stream.closed.get() ? "STREAM_CLOSED" : errorCode(error);
@@ -124,11 +151,13 @@ public class ChatDemoChatPlugin extends Plugin {
     Stream stream = streams.get(id);
     if (stream == null || stream.closed.get() || stream.input == null) { call.reject("STREAM_CLOSED"); return; }
     if (!stream.reading.compareAndSet(false, true)) { call.reject("IO"); return; }
-    io.execute(() -> {
+    submit(call, id, stream, () -> {
       try {
+        InputStream input = stream.input;
+        if (input == null || stream.closed.get()) throw new IOException();
         byte[] bytes = new byte[8192];
         int length;
-        do { length = stream.input.read(bytes); } while (length == 0 && !stream.closed.get());
+        do { length = input.read(bytes); } while (length == 0 && !stream.closed.get());
         if (stream.closed.get()) throw new IOException();
         JSObject result = new JSObject();
         if (length < 0) {
@@ -152,19 +181,43 @@ public class ChatDemoChatPlugin extends Plugin {
   @PluginMethod public void closeStream(PluginCall call) {
     Stream stream = streams.remove(call.getString("id", ""));
     if (stream != null) {
-      stream.closed.set(true);
-      io.execute(stream::close);
+      stream.cancel();
+      try { io.execute(stream::release); }
+      catch (RejectedExecutionException ignored) { stream.release(); }
     }
     call.resolve();
   }
 
+  // Android's historical exit reason contains no chat text, endpoint or credential.
+  @PluginMethod public void lastExit(PluginCall call) {
+    JSObject result = new JSObject();
+    try {
+      if (Build.VERSION.SDK_INT >= 30) {
+        ActivityManager manager = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+        List<ApplicationExitInfo> exits = manager.getHistoricalProcessExitReasons(getContext().getPackageName(), 0, 10);
+        for (ApplicationExitInfo exit : exits) {
+          if (!getContext().getPackageName().equals(exit.getProcessName())) continue;
+          result.put("reason", exit.getReason());
+          result.put("timestamp", exit.getTimestamp());
+          break;
+        }
+      }
+    } catch (Exception ignored) {}
+    call.resolve(result);
+  }
+
   @Override protected void handleOnDestroy() {
-    for (Stream stream : streams.values()) {
-      stream.closed.set(true);
-      io.execute(stream::close);
+    destroyed.set(true);
+    synchronized (streams) {
+      for (Stream stream : streams.values()) {
+        stream.cancel();
+        try { io.execute(stream::release); }
+        catch (RejectedExecutionException ignored) { stream.release(); }
+      }
+      streams.clear();
+      io.shutdown();
     }
-    streams.clear();
-    io.shutdown();
+    client.connectionPool().evictAll();
     super.handleOnDestroy();
   }
 }

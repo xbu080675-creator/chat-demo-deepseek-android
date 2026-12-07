@@ -16,6 +16,7 @@ s, n = re.subn(r'versionCode\s+\d+', 'versionCode '+str(code), s)
 assert n == 1
 s, n = re.subn(r'versionName\s+["\'][^"\']+["\']', 'versionName "'+version+'"', s)
 assert n == 1
+s += '\n\ndependencies { implementation "com.squareup.okhttp3:okhttp:4.12.0" }\n'
 gradle.write_text(s)
 manifest = root / 'app/src/main/AndroidManifest.xml'
 ns = 'http://schemas.android.com/apk/res/android'

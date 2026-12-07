@@ -40,7 +40,7 @@ export async function nativeChatRequest(
   }
   const abort = () => {
     close()
-    controller?.error(signal.reason)
+    try { controller?.error(signal.reason) } catch { /* stream already closed */ }
   }
   signal.addEventListener('abort', abort, { once: true })
   try {
@@ -63,7 +63,7 @@ export async function nativeChatRequest(
         } catch (error) {
           if (ended) return
           close()
-          value.error(makeError(failure(error)))
+          try { value.error(makeError(failure(error))) } catch { /* stream already closed */ }
         }
       },
       cancel() { close() },

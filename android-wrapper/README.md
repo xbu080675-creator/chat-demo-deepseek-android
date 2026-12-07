@@ -1,10 +1,12 @@
 # Android wrapper
 The application embeds the original MIT web assets. Native shell is generated in CI.
 For fixed signing, add repository Actions secret ANDROID_SIGNING_BUNDLE (JSON with keystore: base64 PKCS12 and password; alias chatdemo). Keep a private offline backup. Never commit or disclose the secret.
-Without the secret, CI builds a debug APK. Debug builds are not update-compatible across CI runs. Export existing chat history before uninstalling a differently signed APK.
+Without the secret, CI fails rather than generating a temporary signed APK. Export existing chat history before uninstalling a differently signed APK.
 Run Build Android APK with publish=true to publish a stable signed release after testing. The app checks GitHub Releases on startup and in settings. Increment APP_VERSION in src/services/updates.ts for future builds; versionCode and asset names are derived automatically.
-Generic OpenAI and Anthropic endpoints require HTTPS and browser/WebView CORS support. They currently support text only. DeepSeek extensions, including ASR/TTS, file IDs, search and prefill, are not portable. Changing endpoint clears the key; do not reuse keys across providers. User-selected endpoint receives the text chat history.
+Generic OpenAI and Anthropic endpoints require HTTPS; native Android chat and model discovery do not require WebView CORS support. They currently support text only. DeepSeek extensions, including ASR/TTS, file IDs, search and prefill, are not portable. Changing endpoint clears the key; do not reuse keys across providers. User-selected endpoint receives the text chat history.
 
 Model discovery uses Android HTTPS networking with redirects disabled and bounded response size. Generic chat streaming uses Android HTTPS directly, with bounded pull-based SSE transfer and cancellation. Browser builds retain fetch. Official DeepSeek-specific transport remains unchanged. The model list is cached locally for the current service/key; unsupported model-list routes allow manual IDs.
 
 Generic chat failures show sanitized HTTP status or native network stage. TLS validation and redirect restrictions remain enabled.
+
+Optional reasoning and web search fields are protocol-specific, configurable in provider settings and sent only when toggled on. Provider/model support is required. Native streaming uses OkHttp cancellation and guarded cleanup. The About panel shows the latest Android process exit reason and a timestamp-only UI error marker locally.
