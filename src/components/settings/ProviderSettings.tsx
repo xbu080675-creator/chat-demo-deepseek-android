@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { DEFAULT_PROVIDER, normalizeProvider, setProvider, useSettings, type ProviderMode } from '../../services/settings.js'
+import { useMemo, useState } from 'react'
+import { DEFAULT_PROVIDER, normalizeProvider, setApiKey, setModelIds, setProvider, useSettings, type ProviderMode } from '../../services/settings.js'
+import { canonicalModelBase, discoverModels, modelDiscoveryError, normalizeApiKey } from '../../services/api/modelDiscovery.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { useUploads } from '../../services/attachments.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
@@ -7,45 +8,90 @@ import styles from './ProviderSettings.module.css'
 
 export const ProviderSettings = () => {
   const current = useSettings((state) => state.provider)
+  const savedKey = useSettings((state) => state.apiKey)
+  const cachedIds = useSettings((state) => state.modelIds)
   const zh = useSettings((state) => state.locale === 'zh-CN')
   const streaming = useChatStore((state) => Object.keys(state.streaming).length > 0 || state.importingHistory)
   const uploading = useUploads((state) => Object.values(state.tasks).some((task) => task.status === 'uploading'))
   const [mode, setMode] = useState(current.mode)
   const [base, setBase] = useState(current.baseUrl)
   const [model, setModel] = useState(current.model)
+  const [key, setKey] = useState('')
+  const [ids, setIds] = useState(cachedIds)
+  const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
-  const save = () => {
-    if (streaming || uploading) return
+  const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(cachedIds.length > 0)
+  const sameEndpoint = mode === current.mode && base.trim().replace(/\/+$/, '') === current.baseUrl
+  const disabled = busy || streaming || uploading
+  const filtered = useMemo(() => ids.filter(id => id.toLowerCase().includes(query.toLowerCase())), [ids, query])
+
+  const resetList = () => { setIds([]); setLoaded(false); setQuery(''); setStatus('') }
+  const endpoint = () => ({ mode, baseUrl: canonicalModelBase(mode, base) })
+  const credential = () => normalizeApiKey(key.trim() || (sameEndpoint ? savedKey ?? '' : ''))
+
+  const load = async () => {
+    if (disabled) return
+    setBusy(true); setStatus('')
     try {
-      const next = normalizeProvider({ mode, baseUrl: base, model })
-      const changed = next.mode !== current.mode || next.baseUrl !== current.baseUrl
+      const result = await discoverModels(endpoint(), credential())
+      setIds(result); setLoaded(true); setQuery('')
+      if (!result.includes(model) && result.length) setModel(result[0])
+      setStatus(zh ? `已获取 ${result.length} 个模型` : `Loaded ${result.length} models`)
+    } catch (error) {
+      setIds([]); setLoaded(false)
+      setStatus(modelDiscoveryError(error, zh))
+    } finally { setBusy(false) }
+  }
+
+  const save = () => {
+    if (disabled) return
+    try {
+      const next = normalizeProvider({ ...endpoint(), model })
+      const apiKey = credential()
+      // A manual ID remains usable for endpoints that do not expose /models.
+      if (!loaded && !window.confirm(zh ? '尚未成功获取模型列表。确认手动保存此 API 和模型？' : 'The model list has not been loaded. Save this API and model manually?')) return
       stopReadAloud()
       setProvider(next)
-      setBase(next.baseUrl)
-      setModel(next.model)
-      setStatus(changed ? (zh ? '服务已切换，请重新输入 API Key' : 'Provider changed. Enter its API key.') : (zh ? '模型已保存' : 'Model saved'))
-    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
+      setApiKey(apiKey)
+      setModelIds(loaded ? ids : [])
+      setBase(next.baseUrl); setModel(next.model); setKey('')
+      setStatus(zh ? 'API 和模型已保存' : 'API and model saved')
+    } catch (error) { setStatus(modelDiscoveryError(error, zh)) }
   }
+
   return (
     <section className={styles.section}>
       <strong>{zh ? 'API 服务与模型' : 'API provider and model'}</strong>
       <label>{zh ? '接口协议' : 'API protocol'}
-        <select value={mode} onChange={(e) => {
+        <select disabled={disabled} value={mode} onChange={e => {
           const value = e.target.value as ProviderMode
           setMode(value)
           setBase(value === 'deepseek' ? DEFAULT_PROVIDER.baseUrl : value === 'openai' ? 'https://api.openai.com/v1' : 'https://api.anthropic.com/v1')
           setModel(value === 'deepseek' ? DEFAULT_PROVIDER.model : '')
-          setStatus('')
+          setKey(''); resetList()
         }}>
           <option value="deepseek">{zh ? 'DeepSeek 官方扩展 API' : 'DeepSeek official extensions'}</option>
           <option value="openai">OpenAI Chat Completions</option>
           <option value="anthropic">Anthropic Messages</option>
         </select>
       </label>
-      {mode !== 'deepseek' ? <label>Base URL<input value={base} onChange={(e) => setBase(e.target.value)} type="url" placeholder="https://example.com/v1" autoComplete="off" /></label> : null}
-      <label>Model ID<input value={model} onChange={(e) => setModel(e.target.value)} placeholder="model-id" autoComplete="off" /></label>
-      <button type="button" disabled={streaming || uploading || !model.trim()} onClick={save}>{zh ? '保存服务与模型' : 'Save provider and model'}</button>
-      <small>{status || (zh ? '请填写服务商提供的准确模型 ID。切换地址会清除旧 Key；通用接口目前仅支持纯文本，部分服务不提供模型校验接口。' : 'Use the exact model ID. Changing the endpoint clears its old key. Generic endpoints support text only; some do not implement model verification.')}</small>
+      {mode !== 'deepseek' ? <label>Base URL<input disabled={disabled} value={base} onChange={e => { setBase(e.target.value); setKey(''); resetList() }} type="url" placeholder="https://example.com/v1" autoComplete="off" /></label> : null}
+      <label>API Key<input disabled={disabled} type="password" value={key} onChange={e => { setKey(e.target.value); resetList() }} autoComplete="off" spellCheck={false} placeholder={sameEndpoint && savedKey ? (zh ? '已保存，留空使用现有密钥' : 'Saved; leave blank to reuse') : (zh ? '请输入 API Key' : 'Enter API key')} /></label>
+      <button type="button" disabled={disabled || (!key.trim() && !(sameEndpoint && savedKey))} onClick={() => void load()}>{busy ? (zh ? '正在获取模型…' : 'Loading models…') : (zh ? '获取模型列表' : 'Load models')}</button>
+      {ids.length > 0 ? <>
+        <label>{zh ? '搜索模型' : 'Search models'}<input disabled={disabled} value={query} onChange={e => setQuery(e.target.value)} placeholder={zh ? '输入模型名称筛选' : 'Filter by model name'} /></label>
+        <label>{zh ? `选择模型（${filtered.length}/${ids.length}）` : `Select model (${filtered.length}/${ids.length})`}
+          <select disabled={disabled} value={filtered.includes(model) ? model : ''} onChange={e => { if (e.target.value) setModel(e.target.value) }}>
+            <option value="">{zh ? '请选择' : 'Select a model'}</option>
+            {filtered.slice(0,500).map(id => <option key={id} value={id}>{id}</option>)}
+          </select>
+        </label>
+        {filtered.length > 500 ? <small>{zh ? '仅显示前 500 项，请搜索缩小范围' : 'First 500 shown; search to narrow down'}</small> : null}
+      </> : null}
+      <label>Model ID<input disabled={disabled} value={model} onChange={e => setModel(e.target.value)} placeholder={zh ? '从列表选择或手动输入' : 'Select or enter manually'} autoComplete="off" /></label>
+      <button type="button" disabled={disabled || !model.trim() || (!key.trim() && !(sameEndpoint && savedKey))} onClick={save}>{zh ? '保存 API 与模型' : 'Save API and model'}</button>
+      <small role="status" aria-live="polite">{status || (zh ? '先填写地址和密钥，获取列表后选择模型。切换地址不会自动发送旧密钥；通用接口目前仅支持纯文本。' : 'Enter the URL and key, load the list and select a model. Old keys are not sent to new endpoints; generic APIs currently support text only.')}</small>
     </section>
   )
 }

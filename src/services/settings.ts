@@ -30,6 +30,7 @@ export type ThemePreference = 'light' | 'dark' | 'system'
 type Settings = {
   apiKey: string | null
   provider: Provider
+  modelIds: string[]
   locale: Locale
   themePreference: ThemePreference
   location: UserLocation | null
@@ -42,6 +43,7 @@ type Settings = {
 const KEYS = {
   apiKey: 'chat-demo:api-key',
   provider: 'chat-demo:provider',
+  modelIds: 'chat-demo:model-ids',
   locale: 'chat-demo:locale',
   location: 'chat-demo:location',
   themePreference: 'chat-demo:theme-preference',
@@ -114,6 +116,12 @@ export const useSettings = create<Settings>(() => ({
     try { return normalizeProvider(JSON.parse(read(KEYS.provider) ?? 'null') ?? DEFAULT_PROVIDER) }
     catch { return DEFAULT_PROVIDER }
   })(),
+  modelIds: (() => {
+    try {
+      const value: unknown = JSON.parse(read(KEYS.modelIds) ?? '[]')
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256) : []
+    } catch { return [] }
+  })(),
   locale: initialLocale(),
   location: initialLocation(),
   themePreference: initialThemePreference(),
@@ -145,8 +153,10 @@ export const setTtsVoice = (ttsVoice: TtsVoice) => {
 }
 
 export const setApiKey = (apiKey: string | null) => {
+  const changed = apiKey !== useSettings.getState().apiKey
+  if (changed) write(KEYS.modelIds, null)
   write(KEYS.apiKey, apiKey)
-  useSettings.setState({ apiKey })
+  useSettings.setState({ apiKey, ...(changed ? { modelIds: [] } : {}) })
 }
 
 export const setThinking = (thinking: boolean) => {
@@ -169,8 +179,17 @@ export const setProvider = (value: Provider) => {
   const provider = normalizeProvider(value)
   const previous = useSettings.getState().provider
   const changed = provider.mode !== previous.mode || provider.baseUrl !== previous.baseUrl
-  if (changed) write(KEYS.apiKey, null)
+  if (changed) {
+    write(KEYS.apiKey, null)
+    write(KEYS.modelIds, null)
+  }
   write(KEYS.provider, JSON.stringify(provider))
-  useSettings.setState({ provider, ...(changed ? { apiKey: null, search: false } : {}) })
+  useSettings.setState({ provider, ...(changed ? { apiKey: null, search: false, modelIds: [] } : {}) })
   if (changed) write(KEYS.search, 'false')
+}
+
+export const setModelIds = (modelIds: string[]) => {
+  const ids = [...new Set(modelIds)].slice(0, 10000)
+  write(KEYS.modelIds, JSON.stringify(ids))
+  useSettings.setState({ modelIds: ids })
 }

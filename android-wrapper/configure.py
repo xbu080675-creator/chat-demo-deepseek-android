@@ -67,6 +67,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
   @Override public void onCreate(Bundle savedInstanceState) {
     registerPlugin(ChatDemoBarsPlugin.class);
+    registerPlugin(ChatDemoModelsPlugin.class);
     super.onCreate(savedInstanceState);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
     boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -103,3 +104,5 @@ public class ChatDemoBarsPlugin extends Plugin {
   }
 }
 """)
+
+(java / 'ChatDemoModelsPlugin.java').write_text((Path(__file__).parent / 'ChatDemoModelsPlugin.java').read_text())
