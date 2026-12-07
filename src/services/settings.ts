@@ -2,6 +2,25 @@ import { create } from 'zustand'
 import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
 
+export type ProviderMode = 'deepseek' | 'openai' | 'anthropic'
+export type Provider = { mode: ProviderMode; baseUrl: string; model: string }
+export const DEFAULT_PROVIDER: Provider = {
+  mode: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash',
+}
+
+export const normalizeProvider = (provider: Provider): Provider => {
+  const model = provider.model.trim()
+  if (!model || model.length > 256) throw new Error('Model ID is required')
+  if (provider.mode === 'deepseek') return { ...DEFAULT_PROVIDER, model }
+  if (provider.mode !== 'openai' && provider.mode !== 'anthropic') throw new Error('Unsupported API protocol')
+  const url = new URL(provider.baseUrl.trim())
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('Use an HTTPS base URL without credentials, query or fragment')
+  }
+  const baseUrl = url.href.replace(/\/+$/, '').replace(/\/(chat\/completions|messages|models)$/, '')
+  return { mode: provider.mode, baseUrl, model }
+}
+
 export type Locale = 'zh-CN' | 'en-US'
 
 /** 主题偏好；默认跟随系统 */
@@ -10,6 +29,7 @@ export type ThemePreference = 'light' | 'dark' | 'system'
 /** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态 */
 type Settings = {
   apiKey: string | null
+  provider: Provider
   locale: Locale
   themePreference: ThemePreference
   location: UserLocation | null
@@ -21,6 +41,7 @@ type Settings = {
 
 const KEYS = {
   apiKey: 'chat-demo:api-key',
+  provider: 'chat-demo:provider',
   locale: 'chat-demo:locale',
   location: 'chat-demo:location',
   themePreference: 'chat-demo:theme-preference',
@@ -89,6 +110,10 @@ const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide'
 
 export const useSettings = create<Settings>(() => ({
   apiKey: read(KEYS.apiKey),
+  provider: (() => {
+    try { return normalizeProvider(JSON.parse(read(KEYS.provider) ?? 'null') ?? DEFAULT_PROVIDER) }
+    catch { return DEFAULT_PROVIDER }
+  })(),
   locale: initialLocale(),
   location: initialLocation(),
   themePreference: initialThemePreference(),
@@ -137,4 +162,15 @@ export const setSearch = (search: boolean) => {
 export const setSiderCollapsed = (siderCollapsed: boolean) => {
   write(KEYS.siderCollapsed, String(siderCollapsed))
   useSettings.setState({ siderCollapsed })
+}
+
+/** Clear credentials when switching service origin or protocol. */
+export const setProvider = (value: Provider) => {
+  const provider = normalizeProvider(value)
+  const previous = useSettings.getState().provider
+  const changed = provider.mode !== previous.mode || provider.baseUrl !== previous.baseUrl
+  if (changed) write(KEYS.apiKey, null)
+  write(KEYS.provider, JSON.stringify(provider))
+  useSettings.setState({ provider, ...(changed ? { apiKey: null, search: false } : {}) })
+  if (changed) write(KEYS.search, 'false')
 }

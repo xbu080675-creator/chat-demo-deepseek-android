@@ -53,6 +53,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
+  const nativeTools = useSettings((state) => state.provider.mode === 'deepseek')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
@@ -75,6 +76,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   }, [t])
 
   const acceptFiles = (files: File[]) => {
+    if (!nativeTools) { showToast('当前 API 仅支持纯文本对话'); return }
     if (files.length === 0 || useChatStore.getState().importingHistory || !ensureApiKey()) {
       return
     }
@@ -207,6 +209,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               type="button"
               className={clsx(styles.toggle, thinking && styles.selected)}
               aria-label={t('thinkingSwitch')}
+              disabled={!nativeTools}
               aria-pressed={thinking}
               onClick={() => setThinking(!thinking)}
             >
@@ -219,6 +222,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               type="button"
               className={clsx(styles.toggle, search && styles.selected)}
               aria-label={t('search')}
+              disabled={!nativeTools}
               aria-pressed={search}
               onClick={() => setSearch(!search)}
             >
@@ -228,7 +232,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           </Tooltip>
         </div>
         <div className={styles.right}>
-          <VoiceButton
+          {nativeTools ? <VoiceButton
             status={voice.status}
             disabled={!voice.available}
             seconds={voice.seconds}
@@ -240,15 +244,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
                 void voice.toggle()
               }
             }}
-          />
-          <IconButton
+          /> : null}
+          {nativeTools ? <IconButton
             size="m"
             tone="primary"
-            icon={<IconPaperclipOutline16 />}
+            icon={isMobile ? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="1.6"/><path d="M7.5 12h9M12 7.5v9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg> : <IconPaperclipOutline16 />}
             tooltip={t('uploadFile')}
             disabled={importingHistory}
             onClick={() => ensureApiKey() && fileInputRef.current?.click()}
-          />
+          /> : null}
           <input
             ref={fileInputRef}
             type="file"
@@ -272,7 +276,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             >
               <IconStopFill16 />
             </button>
-          ) : (
+          ) : (isMobile && !text.trim() && attachments.length === 0 ? null : (
             <button
               type="button"
               className={clsx(styles.sendButton, !canSend && styles.disabled)}
@@ -282,7 +286,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             >
               <IconSendOutline16 />
             </button>
-          )}
+          ))}
         </div>
       </div>
       {dragging ? <DragMask /> : null}

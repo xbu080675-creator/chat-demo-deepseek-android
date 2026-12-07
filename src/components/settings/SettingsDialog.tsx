@@ -35,6 +35,7 @@ import { Select } from '../base/Select.js'
 import { showToast } from '../base/toastState.js'
 import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
 import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
+import { ProviderSettings } from './ProviderSettings.js'
 import styles from './Settings.module.css'
 
 /**
@@ -109,6 +110,7 @@ const SettingsContent = ({
             </>
           ) : (
             <>
+              <ProviderSettings />
               <ApiKeyField editor={apiKeyEditor} />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />

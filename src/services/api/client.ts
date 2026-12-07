@@ -1,3 +1,4 @@
+import { useSettings } from '../settings.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { resizeUploadImage } from '../../utils/resizeUploadImage.js'
 import { readMessageEvent } from './parseEvent.js'
@@ -70,7 +71,7 @@ const readErrorResponse = async (
 export const request = async (url: string, init: RequestInit): Promise<Response> => {
   let response: Response
   try {
-    response = await fetch(url, init)
+    response = await fetch(url, { ...init, redirect: 'error' })
   } catch (error) {
     if (init.signal?.aborted) {
       throw error
@@ -90,13 +91,29 @@ const anthropicHeaders = (apiKey: string, beta: boolean): Record<string, string>
   ...(beta ? { 'anthropic-beta': FILES_BETA } : {}),
 })
 
+export const requireDeepSeekExtensions = () => {
+  if (useSettings.getState().provider.mode !== 'deepseek') {
+    throw new ApiError('protocol', 'This API does not support DeepSeek-specific file or speech tools')
+  }
+}
+
 /** 用 GET /models 校验 API Key（不产生费用） */
 export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promise<void> => {
-  await request(`${API_ORIGIN}/models`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    signal,
-  })
+  const provider = useSettings.getState().provider
+  const url = provider.mode === 'deepseek' ? `${API_ORIGIN}/models` : `${provider.baseUrl}/models`
+  try {
+    await request(url, {
+      method: 'GET',
+      headers: provider.mode === 'anthropic'
+        ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+        : { Authorization: `Bearer ${apiKey}` },
+      signal,
+    })
+  } catch (error) {
+    if (provider.mode !== 'deepseek' && error instanceof ApiError &&
+        (error.status === 404 || error.status === 405)) return
+    throw error
+  }
 }
 
 /**
@@ -109,6 +126,7 @@ export const uploadFile = async (
   purpose: FilePurpose | null,
   signal?: AbortSignal
 ): Promise<FileObject> => {
+  requireDeepSeekExtensions()
   const form = new FormData()
   if (purpose) {
     form.append('purpose', purpose)
@@ -125,6 +143,7 @@ export const uploadFile = async (
 
 /** DELETE /anthropic/v1/files/{file_id} */
 export const deleteFile = async (apiKey: string, fileId: string): Promise<void> => {
+  requireDeepSeekExtensions()
   await request(`${ANTHROPIC_BASE_URL}/files/${encodeURIComponent(fileId)}`, {
     method: 'DELETE',
     headers: anthropicHeaders(apiKey, true),
@@ -147,14 +166,23 @@ export async function* streamMessage(
   body: CreateMessageRequest,
   signal: AbortSignal
 ): AsyncGenerator<MessageStreamEvent> {
-  const response = await request(`${ANTHROPIC_BASE_URL}/messages`, {
+  const provider = useSettings.getState().provider
+  if (provider.mode === 'openai') {
+    yield* streamOpenAI(apiKey, body, signal)
+    return
+  }
+  const generic = provider.mode === 'anthropic'
+  const response = await request(generic ? `${provider.baseUrl}/messages` : `${ANTHROPIC_BASE_URL}/messages`, {
     method: 'POST',
     headers: {
-      ...anthropicHeaders(apiKey, hasFile(body)),
+      ...(generic ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } : anthropicHeaders(apiKey, hasFile(body))),
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
     },
-    body: JSON.stringify({ ...body, stream: true }),
+    body: JSON.stringify(generic ? {
+      model: body.model, system: body.system, messages: plainMessages(body),
+      max_tokens: 8192, stream: true,
+    } : { ...body, stream: true }),
     signal,
   })
   const contentType = response.headers.get('Content-Type') ?? ''
@@ -187,4 +215,97 @@ export async function* streamMessage(
   }
   // 服务端没有提供错误内容时保持为空，不推测断流原因。
   throw new ApiError('interrupted', '')
+}
+
+const plainMessages = (body: CreateMessageRequest) => body.messages.flatMap((message): {role: 'user' | 'assistant'; content: string}[] => {
+  if (message.role === 'latest_reminder') return []
+  if (message.role === 'user' && Array.isArray(message.content) &&
+      message.content.some((block) => block.type !== 'text')) {
+    throw new ApiError('protocol', 'Generic endpoints currently require a text-only conversation')
+  }
+  const content = typeof message.content === 'string' ? message.content :
+    message.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('')
+  return content.trim() ? [{ role: message.role, content }] : []
+})
+
+type OpenAIChunk = {
+  id?: string
+  model?: string
+  choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: string | null }[]
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } }
+}
+
+async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal: AbortSignal): AsyncGenerator<MessageStreamEvent> {
+  const provider = useSettings.getState().provider
+  const response = await request(`${provider.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ model: body.model, messages: [
+      ...(body.system ? [{ role: 'system', content: body.system }] : []),
+      ...plainMessages(body),
+    ], stream: true }),
+    signal,
+  })
+  if (!response.body || !response.headers.get('Content-Type')?.includes('text/event-stream')) {
+    throw await readErrorResponse(response, 'protocol', 'Expected SSE response')
+  }
+  let started = false
+  let nextIndex = 0
+  let active: 'text' | 'thinking' | null = null
+  let index = 0
+  let finished = false
+  let reason: 'end_turn' | 'max_tokens' | 'tool_use' | 'refusal' = 'end_turn'
+  let usage: import('./types.js').MessageUsage | undefined
+  for await (const { data } of readServerSentEvents(response.body, signal)) {
+    if (data.trim() === '[DONE]') { finished = true; break }
+    let chunk: OpenAIChunk
+    try {
+      const parsed: unknown = JSON.parse(data)
+      if (isErrorBody(parsed)) throw new ApiError('stream', parsed.error.message)
+      if (!parsed || typeof parsed !== 'object') continue
+      chunk = parsed as OpenAIChunk
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      continue
+    }
+    if (!started) {
+      started = true
+      yield { type: 'message_start', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
+    }
+    if (chunk.usage) {
+      const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0
+      usage = {
+        input_tokens: Math.max(0, (chunk.usage.prompt_tokens ?? 0) - cached),
+        cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
+        output_tokens: chunk.usage.completion_tokens ?? 0,
+      }
+    }
+    const choice = chunk.choices?.[0]
+    if (!choice) continue
+    const reasoning = choice.delta?.reasoning_content ?? choice.delta?.reasoning
+    const content = choice.delta?.content
+    for (const part of [{ kind: 'thinking' as const, value: reasoning }, { kind: 'text' as const, value: content }]) {
+      if (typeof part.value !== 'string' || !part.value) continue
+      if (active !== part.kind) {
+        if (active !== null) yield { type: 'content_block_stop', index }
+        index = nextIndex++
+        active = part.kind
+        yield { type: 'content_block_start', index, content_block: active === 'thinking'
+          ? { type: 'thinking', thinking: '', signature: '' } : { type: 'text', text: '' } }
+      }
+      yield { type: 'content_block_delta', index, delta: part.kind === 'thinking'
+        ? { type: 'thinking_delta', thinking: part.value } : { type: 'text_delta', text: part.value } }
+    }
+    if (choice.finish_reason) {
+      finished = true
+      reason = choice.finish_reason === 'length' ? 'max_tokens' :
+        choice.finish_reason === 'content_filter' ? 'refusal' :
+        choice.finish_reason === 'tool_calls' ? 'tool_use' : 'end_turn'
+    }
+  }
+  if (signal.aborted) throw signal.reason
+  if (!started || !finished) throw new ApiError('interrupted', 'SSE stream ended before completion')
+  if (active !== null) yield { type: 'content_block_stop', index }
+  yield { type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage }
+  yield { type: 'message_stop' }
 }
