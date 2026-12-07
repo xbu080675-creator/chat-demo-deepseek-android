@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DEFAULT_PROVIDER, normalizeProvider, setApiKey, setModelIds, setProvider, useSettings, type ProviderMode } from '../../services/settings.js'
+import { DEFAULT_PROVIDER, normalizeProvider, setApiKey, setModelIds, setProvider, useSettings, reasoningModeFor, searchModeFor, type ProviderMode, type ReasoningMode, type SearchMode } from '../../services/settings.js'
 import { canonicalModelBase, discoverModels, modelDiscoveryError, normalizeApiKey } from '../../services/api/modelDiscovery.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { useUploads } from '../../services/attachments.js'
@@ -16,6 +16,8 @@ export const ProviderSettings = () => {
   const [mode, setMode] = useState(current.mode)
   const [base, setBase] = useState(current.baseUrl)
   const [model, setModel] = useState(current.model)
+  const [reasoningMode, setReasoningMode] = useState(reasoningModeFor(current))
+  const [searchMode, setSearchMode] = useState(searchModeFor(current))
   const [key, setKey] = useState('')
   const [ids, setIds] = useState(cachedIds)
   const [query, setQuery] = useState('')
@@ -47,7 +49,7 @@ export const ProviderSettings = () => {
   const save = () => {
     if (disabled) return
     try {
-      const next = normalizeProvider({ ...endpoint(), model })
+      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode })
       const apiKey = credential()
       // A manual ID remains usable for endpoints that do not expose /models.
       if (!loaded && !window.confirm(zh ? '尚未成功获取模型列表。确认手动保存此 API 和模型？' : 'The model list has not been loaded. Save this API and model manually?')) return
@@ -67,6 +69,8 @@ export const ProviderSettings = () => {
         <select disabled={disabled} value={mode} onChange={e => {
           const value = e.target.value as ProviderMode
           setMode(value)
+          setReasoningMode(value === 'openai' ? 'effort' : value === 'anthropic' ? 'budget' : 'none')
+          setSearchMode('none')
           setBase(value === 'deepseek' ? DEFAULT_PROVIDER.baseUrl : value === 'openai' ? 'https://api.openai.com/v1' : 'https://api.anthropic.com/v1')
           setModel(value === 'deepseek' ? DEFAULT_PROVIDER.model : '')
           setKey(''); resetList()
@@ -90,6 +94,27 @@ export const ProviderSettings = () => {
         {filtered.length > 500 ? <small>{zh ? '仅显示前 500 项，请搜索缩小范围' : 'First 500 shown; search to narrow down'}</small> : null}
       </> : null}
       <label>Model ID<input disabled={disabled} value={model} onChange={e => setModel(e.target.value)} placeholder={zh ? '从列表选择或手动输入' : 'Select or enter manually'} autoComplete="off" /></label>
+      {mode !== 'deepseek' ? <>
+        <label>{zh ? '深度思考协议' : 'Reasoning protocol'}
+          <select disabled={disabled} value={reasoningMode} onChange={e => setReasoningMode(e.target.value as ReasoningMode)}>
+            <option value="none">{zh ? '不发送思考参数' : 'No reasoning parameter'}</option>
+            {mode === 'openai' ? <>
+              <option value="effort">reasoning_effort: medium</option>
+              <option value="thinking">thinking: enabled</option>
+            </> : <>
+              <option value="budget">thinking: enabled (1024 tokens)</option>
+              <option value="adaptive">thinking: adaptive</option>
+            </>}
+          </select>
+        </label>
+        <label>{zh ? '联网搜索协议' : 'Web search protocol'}
+          <select disabled={disabled} value={searchMode} onChange={e => setSearchMode(e.target.value as SearchMode)}>
+            <option value="none">{zh ? '未配置 / 服务不支持' : 'Not configured / unsupported'}</option>
+            {mode === 'openai' ? <option value="openai-web">web_search_options</option> : <option value="anthropic-web">web_search_20250305</option>}
+          </select>
+        </label>
+        <small>{zh ? '仅在聊天按钮开启时发送对应参数；需中转站及模型实际支持，不支持会返回接口错误。搜索不是客户端本地搜索。' : 'Parameters are sent only when enabled in chat. The provider and model must support them; search is server-side.'}</small>
+      </> : null}
       <button type="button" disabled={disabled || !model.trim() || (!key.trim() && !(sameEndpoint && savedKey))} onClick={save}>{zh ? '保存 API 与模型' : 'Save API and model'}</button>
       <small role="status" aria-live="polite">{status || (zh ? '先填写地址和密钥，获取列表后选择模型。切换地址不会自动发送旧密钥；通用接口目前仅支持纯文本。' : 'Enter the URL and key, load the list and select a model. Old keys are not sent to new endpoints; generic APIs currently support text only.')}</small>
     </section>

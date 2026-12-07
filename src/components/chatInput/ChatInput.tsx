@@ -7,7 +7,7 @@ import {
   IconStopFill16,
   IconThinkOutline14,
 } from '../base/icons.js'
-import { setSearch, setThinking, useSettings } from '../../services/settings.js'
+import { setSearch, setThinking, useSettings, reasoningModeFor, searchModeFor } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
 import {
@@ -23,7 +23,7 @@ import {
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import { IconButton } from '../base/IconButton.js'
 import { Tooltip } from '../base/Tooltip.js'
-import { ensureApiKey } from '../settings/settingsDialogState.js'
+import { ensureApiKey, openSettings } from '../settings/settingsDialogState.js'
 import { DragMask, useFileDrop } from './DragMask.js'
 import { showToast } from '../base/toastState.js'
 import { ACCEPT, useUploads } from '../../services/attachments.js'
@@ -53,7 +53,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
-  const nativeTools = useSettings((state) => state.provider.mode === 'deepseek')
+  const provider = useSettings((state) => state.provider)
+  const nativeTools = provider.mode === 'deepseek'
+  const zh = useSettings((state) => state.locale === 'zh-CN')
+  const canThink = nativeTools || reasoningModeFor(provider) !== 'none'
+  const canSearch = nativeTools || searchModeFor(provider) !== 'none'
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
@@ -207,11 +211,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           <Tooltip content={t('deactivatedThinkTooltip')}>
             <button
               type="button"
-              className={clsx(styles.toggle, thinking && styles.selected)}
+              className={clsx(styles.toggle, canThink && thinking && styles.selected)}
               aria-label={t('thinkingSwitch')}
-              disabled={!nativeTools}
-              aria-pressed={thinking}
-              onClick={() => setThinking(!thinking)}
+              aria-pressed={canThink && thinking}
+              onClick={() => {
+                if (!canThink) {
+                  showToast(zh ? '请先配置该模型的深度思考协议' : 'Configure the reasoning protocol first')
+                  openSettings('data')
+                } else setThinking(!thinking)
+              }}
             >
               <IconThinkOutline14 />
               <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
@@ -220,11 +228,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           <Tooltip content={t('deactivatedSearchTooltip')}>
             <button
               type="button"
-              className={clsx(styles.toggle, search && styles.selected)}
+              className={clsx(styles.toggle, canSearch && search && styles.selected)}
               aria-label={t('search')}
-              disabled={!nativeTools}
-              aria-pressed={search}
-              onClick={() => setSearch(!search)}
+              aria-pressed={canSearch && search}
+              onClick={() => {
+                if (!canSearch) {
+                  showToast(zh ? '请先配置该模型支持的联网搜索协议' : 'Configure a supported web search protocol first')
+                  openSettings('data')
+                } else setSearch(!search)
+              }}
             >
               <IconGlobeLanguageOutline14 />
               <span className={styles.toggleLabel}>{t('search')}</span>

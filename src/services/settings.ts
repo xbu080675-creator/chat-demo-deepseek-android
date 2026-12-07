@@ -3,7 +3,17 @@ import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
 
 export type ProviderMode = 'deepseek' | 'openai' | 'anthropic'
-export type Provider = { mode: ProviderMode; baseUrl: string; model: string }
+export type ReasoningMode = 'none' | 'effort' | 'thinking' | 'budget' | 'adaptive'
+export type SearchMode = 'none' | 'openai-web' | 'anthropic-web'
+export type Provider = { mode: ProviderMode; baseUrl: string; model: string; reasoningMode?: ReasoningMode; searchMode?: SearchMode }
+
+export const reasoningModeFor = (provider: Provider): ReasoningMode =>
+  provider.mode === 'openai' ? (provider.reasoningMode === 'none' || provider.reasoningMode === 'thinking' ? provider.reasoningMode : 'effort') :
+  provider.mode === 'anthropic' ? (provider.reasoningMode === 'none' || provider.reasoningMode === 'adaptive' ? provider.reasoningMode : 'budget') : 'none'
+
+export const searchModeFor = (provider: Provider): SearchMode =>
+  provider.mode === 'openai' && provider.searchMode === 'openai-web' ? 'openai-web' :
+  provider.mode === 'anthropic' && provider.searchMode === 'anthropic-web' ? 'anthropic-web' : 'none'
 export const DEFAULT_PROVIDER: Provider = {
   mode: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash',
 }
@@ -18,7 +28,7 @@ export const normalizeProvider = (provider: Provider): Provider => {
     throw new Error('Use an HTTPS base URL without credentials, query or fragment')
   }
   const baseUrl = url.href.replace(/\/+$/, '').replace(/\/(chat\/completions|messages|models)$/, '')
-  return { mode: provider.mode, baseUrl, model }
+  return { mode: provider.mode, baseUrl, model, reasoningMode: reasoningModeFor(provider), searchMode: searchModeFor(provider) }
 }
 
 export type Locale = 'zh-CN' | 'en-US'
@@ -183,9 +193,11 @@ export const setProvider = (value: Provider) => {
     write(KEYS.apiKey, null)
     write(KEYS.modelIds, null)
   }
+  const resetFeatures = changed || provider.model !== previous.model ||
+    reasoningModeFor(provider) !== reasoningModeFor(previous) || searchModeFor(provider) !== searchModeFor(previous)
   write(KEYS.provider, JSON.stringify(provider))
-  useSettings.setState({ provider, ...(changed ? { apiKey: null, search: false, modelIds: [] } : {}) })
-  if (changed) write(KEYS.search, 'false')
+  if (resetFeatures) { write(KEYS.search, 'false'); write(KEYS.thinking, 'false') }
+  useSettings.setState({ provider, ...(changed ? { apiKey: null, modelIds: [] } : {}), ...(resetFeatures ? { search: false, thinking: false } : {}) })
 }
 
 export const setModelIds = (modelIds: string[]) => {

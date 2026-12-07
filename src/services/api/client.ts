@@ -1,4 +1,4 @@
-import { useSettings } from '../settings.js'
+import { useSettings, reasoningModeFor, searchModeFor } from '../settings.js'
 import { nativeChatRequest, type NativeFailure } from './nativeChat.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { resizeUploadImage } from '../../utils/resizeUploadImage.js'
@@ -218,6 +218,10 @@ export async function* streamMessage(
   const response = generic
     ? await genericChatRequest(provider.baseUrl + '/messages', apiKey, true, JSON.stringify({
         model: body.model, system: body.system, messages: plainMessages(body), max_tokens: 8192, stream: true,
+        ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'budget' ? { thinking: { type: 'enabled', budget_tokens: 1024 } } : {}),
+        ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'adaptive' ? { thinking: { type: 'adaptive' } } : {}),
+        ...(body.tools.some(tool => tool.type === 'deepseek_web_search') && searchModeFor(provider) === 'anthropic-web'
+          ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }] } : {}),
       }), signal)
     : await request(ANTHROPIC_BASE_URL + '/messages', {
         method: 'POST',
@@ -286,7 +290,11 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     JSON.stringify({ model: body.model, messages: [
       ...(body.system ? [{ role: 'system', content: body.system }] : []),
       ...plainMessages(body),
-    ], stream: true }), signal)
+    ], stream: true,
+      ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'effort' ? { reasoning_effort: 'medium' } : {}),
+      ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'thinking' ? { thinking: { type: 'enabled' } } : {}),
+      ...(body.tools.some(tool => tool.type === 'deepseek_web_search') && searchModeFor(provider) === 'openai-web' ? { web_search_options: {} } : {}),
+    }), signal)
   if (!response.body || !response.headers.get('Content-Type')?.toLowerCase().includes('text/event-stream')) {
     await response.body?.cancel().catch(() => {})
     throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
