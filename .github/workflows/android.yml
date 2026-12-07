@@ -1,0 +1,80 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12.6.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Build upstream web assets
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          test -f dist/index.html
+          test -f dist/LICENSE
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Create isolated Capacitor project
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/chat-demo-android"
+          cp -a dist "$RUNNER_TEMP/chat-demo-android/dist"
+          cd "$RUNNER_TEMP/chat-demo-android"
+          npm init -y
+          npm install --save-exact @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "io.github.xbu080675.chatdemo",
+            "appName": "Chat Demo Android",
+            "webDir": "dist",
+            "server": {
+              "androidScheme": "https",
+              "hostname": "localhost"
+            }
+          }
+          EOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Assemble test APK
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/chat-demo-android/android"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/apk-output/chat-demo-android-v0.0.1-debug.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-demo-android-v0.0.1-debug
+          path: apk-output/*.apk
+          if-no-files-found: error
