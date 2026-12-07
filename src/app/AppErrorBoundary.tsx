@@ -1,13 +1,13 @@
 import { Component, type ReactNode } from 'react'
 
 export class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
+  override state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch() {
+  override componentDidCatch() {
     // Record time only; exception messages can contain user data.
     try { localStorage.setItem('chat-demo:last-render-error', new Date().toISOString()) } catch { /* storage unavailable */ }
   }
-  render() {
+  override render() {
     if (!this.state.failed) return this.props.children
     return (
       <main style={{ padding: 24, color: 'var(--dsw-alias-label-primary)' }}>
