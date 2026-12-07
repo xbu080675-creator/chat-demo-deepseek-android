@@ -19,7 +19,6 @@ import {
 import { useChatStore } from '../../services/chat/store.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
-  isChineseBrowser,
   setLocale,
   setLocation,
   setThemePreference,
@@ -103,6 +102,7 @@ const SettingsContent = ({
               <LocaleSetting />
               <TtsVoiceSetting />
               <LocationSetting />
+              <LocationPrivacyNote />
               <UpdateSettings />
             </>
           ) : (
@@ -224,7 +224,17 @@ const LocationSetting = () => {
       className={styles.locationCell}
       action={
         <div className={styles.locationSelectors}>
-          {isChineseBrowser() ? (
+          <Select
+            ariaLabel={t('settingsLocationRegion')}
+            className={styles.regionSelect}
+            value={location?.region ?? ''}
+            placeholder={locale === 'zh-CN' ? '不提供位置' : 'No location'}
+            options={[{ value: '', label: locale === 'zh-CN' ? '不提供位置' : 'No location' }, ...regionCodes
+              .map(code => ({ value: code, label: getRegionName(code, locale) }))
+              .sort((a, b) => a.label.localeCompare(b.label, locale))]}
+            onChange={value => setLocation(value ? { region: value } : null)}
+          />
+          {location?.region === 'CN' ? (
             <>
               <Select
                 ariaLabel={t('settingsLocationProvince')}
@@ -254,18 +264,7 @@ const LocationSetting = () => {
                 }}
               />
             </>
-          ) : (
-            <Select
-              ariaLabel={t('settingsLocationRegion')}
-              className={styles.regionSelect}
-              value={location?.region ?? ''}
-              placeholder={t('settingsLocationRegion')}
-              options={regionCodes
-                .map((code) => ({ value: code, label: getRegionName(code, locale) }))
-                .sort((a, b) => a.label.localeCompare(b.label, locale))}
-              onChange={(value) => setLocation({ region: value })}
-            />
-          )}
+          ) : null}
         </div>
       }
     />
@@ -604,4 +603,9 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
       }
     />
   )
+}
+
+const LocationPrivacyNote = () => {
+  const zh = useSettings(state => state.locale === 'zh-CN')
+  return <p style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)' }}>{zh ? '手动位置会随对话发送给当前 API 服务，可选择不提供。设备时间与时区不代表真实位置。' : 'The selected place is sent to the active API. Choose No location to opt out. Device time and timezone do not prove physical location.'}</p>
 }

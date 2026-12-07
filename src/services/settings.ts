@@ -101,11 +101,7 @@ const initialLocation = (): UserLocation | null => {
     if (!location) {
       return null
     }
-    return isChineseBrowser()
-      ? location.region === 'CN' && location.province
-        ? location
-        : null
-      : { region: location.region }
+    return location
   } catch {
     return null
   }

@@ -21,7 +21,7 @@ import {
   getDraft,
   prepareDraftMessage,
 } from './drafts.js'
-import { createLatestReminder } from './latestReminder.js'
+import { createLatestReminder, createGenericSystemContext } from './latestReminder.js'
 import {
   applyEvent,
   canContinueReply,
@@ -989,7 +989,18 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
 const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
   const controller = new AbortController()
   if (!getSession(sessionId)?.title) {
-    titleRequests.add(controller)
+    if (useSettings.getState().provider.mode === 'deepseek') {
+      titleRequests.add(controller)
+    } else {
+      // Standard APIs do not implement the DeepSeek title extension. Use local text.
+      const first = request.history.find(message => message.role === 'user')
+      const seed = (first?.role === 'user' ? first.content : request.question.content).replace(/\s+/g, ' ').trim()
+      const title = Array.from(seed).slice(0, 32).join('')
+      if (title) {
+        updateSession(sessionId, session => session.title ? session : { ...session, title })
+        persist(sessionId)
+      }
+    }
   }
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
@@ -1007,6 +1018,14 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
       let preparing = true
       let receivedContent = false
       try {
+        // A generic API cannot dereference DeepSeek file IDs; don't silently drop attachments.
+        if (useSettings.getState().provider.mode !== 'deepseek' &&
+            [...request.history, request.question].some(message => message.role === 'user' && message.files.length > 0)) {
+          preparing = false
+          throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
+            ? '此会话包含 DeepSeek 专属附件，通用 API 暂不能读取。请开启纯文本新对话。'
+            : 'This conversation contains DeepSeek attachments. Start a text-only chat with this provider.')
+        }
         const prepared = await prepareFiles(sessionId, request, controller.signal)
         preparing = false
         // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
@@ -1027,7 +1046,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           useSettings.getState().apiKey ?? '',
           {
             model: initial.model ?? currentModel(),
-            system: useSettings.getState().provider.mode === 'deepseek' ? SYSTEM_PROMPT : 'You are a helpful assistant.',
+            system: useSettings.getState().provider.mode === 'deepseek' ? SYSTEM_PROMPT : createGenericSystemContext(useSettings.getState()),
             messages,
             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
             safety_check: SAFETY_CHECK,

@@ -10,3 +10,5 @@ Model discovery uses Android HTTPS networking with redirects disabled and bounde
 Generic chat failures show sanitized HTTP status or native network stage. TLS validation and redirect restrictions remain enabled.
 
 Optional reasoning and web search fields are protocol-specific, configurable in provider settings and sent only when toggled on. Provider/model support is required. Native streaming uses OkHttp cancellation and guarded cleanup. The About panel shows the latest Android process exit reason and a timestamp-only UI error marker locally.
+
+Generic API context now sends device date/time, timezone, language, selected model routing label and user-configured place in standard system messages. Location can be omitted and is not GPS. Generic titles are generated locally from the first prompt. DeepSeek-only attachment IDs are never silently omitted from a generic conversation; prefill-only controls are hidden on unsupported providers.
