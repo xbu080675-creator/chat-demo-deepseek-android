@@ -29,7 +29,10 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
       return { text: message || translate('uploadFileStatusFailed') }
     }
     if (kind === 'network') {
-      return { text: translate('commonNetworkErrorToast') }
+      return { text: /^(DNS|TLS|TIMEOUT|CONNECT|IO|STREAM_CLOSED) · POST \/(chat\/completions|messages) · /.test(message) ? message : translate('commonNetworkErrorToast') }
+    }
+    if (kind === 'http' && /^HTTP \d{3} · POST \/(chat\/completions|messages) · /.test(message)) {
+      return { text: message, ...(status === 401 ? { action: 'apiKey' as const } : {}) }
     }
     switch (classifyStatus(status)) {
       case 'unauthorized':

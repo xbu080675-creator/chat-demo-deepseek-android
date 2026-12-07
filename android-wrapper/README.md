@@ -5,4 +5,6 @@ Without the secret, CI builds a debug APK. Debug builds are not update-compatibl
 Run Build Android APK with publish=true to publish a stable signed release after testing. The app checks GitHub Releases on startup and in settings. Increment APP_VERSION in src/services/updates.ts for future builds; versionCode and asset names are derived automatically.
 Generic OpenAI and Anthropic endpoints require HTTPS and browser/WebView CORS support. They currently support text only. DeepSeek extensions, including ASR/TTS, file IDs, search and prefill, are not portable. Changing endpoint clears the key; do not reuse keys across providers. User-selected endpoint receives the text chat history.
 
-Model discovery uses Android HTTPS networking with redirects disabled and bounded response size. Generic chat streaming still uses WebView fetch. The model list is cached locally for the current service/key; unsupported model-list routes allow manual IDs.
+Model discovery uses Android HTTPS networking with redirects disabled and bounded response size. Generic chat streaming uses Android HTTPS directly, with bounded pull-based SSE transfer and cancellation. Browser builds retain fetch. Official DeepSeek-specific transport remains unchanged. The model list is cached locally for the current service/key; unsupported model-list routes allow manual IDs.
+
+Generic chat failures show sanitized HTTP status or native network stage. TLS validation and redirect restrictions remain enabled.

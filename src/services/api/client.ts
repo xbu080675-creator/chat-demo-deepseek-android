@@ -1,4 +1,5 @@
 import { useSettings } from '../settings.js'
+import { nativeChatRequest, type NativeFailure } from './nativeChat.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { resizeUploadImage } from '../../utils/resizeUploadImage.js'
 import { readMessageEvent } from './parseEvent.js'
@@ -82,6 +83,48 @@ export const request = async (url: string, init: RequestInit): Promise<Response>
     throw await readErrorResponse(response)
   }
   return response
+}
+
+// Native chat transport for generic providers; preserve official DeepSeek extensions.
+const nativeFailure = (error: NativeFailure, route: string): ApiError => {
+  const zh = useSettings.getState().locale === 'zh-CN'
+  const details: Record<string, [string, string]> = {
+    DNS: ['DNS 域名解析失败', 'DNS lookup failed'],
+    TLS: ['TLS 证书或握手失败', 'TLS handshake or certificate failure'],
+    TIMEOUT: ['连接或读取超时', 'Connection or read timeout'],
+    CONNECT: ['无法连接服务器', 'Connection failed'],
+    IO: ['原生网络连接中断', 'Native network connection interrupted'],
+    STREAM_CLOSED: ['原生流已关闭', 'Native stream closed'],
+    INVALID_URL: ['API 地址不合法', 'Invalid API URL'],
+    INVALID_KEY: ['API Key 格式错误', 'Invalid API key'],
+    INVALID_BODY: ['请求内容不合法', 'Invalid request body'],
+    REQUEST_TOO_LARGE: ['请求内容超过 64 MiB', 'Request exceeds 64 MiB'],
+    TOO_MANY_STREAMS: ['同时生成任务过多', 'Too many simultaneous streams'],
+    BRIDGE_UNAVAILABLE: ['Android 网络模块未加载', 'Android network module unavailable'],
+    HTTP_401: ['服务端拒绝鉴权，请检查 Key 和协议', 'Authentication rejected; check key and protocol'],
+    HTTP_403: ['服务端拒绝访问', 'Access forbidden'],
+    HTTP_404: ['接口或模型不存在，请检查地址', 'Endpoint or model not found'],
+    HTTP_429: ['请求频率或额度受限', 'Rate or quota limited'],
+  }
+  const info = details[error.code]?.[zh ? 0 : 1] ??
+    (error.status && error.status >= 300 && error.status < 400
+      ? (zh ? '服务端要求重定向，请填写最终 HTTPS 地址' : 'Redirect refused; enter the final HTTPS URL')
+      : (zh ? '服务端拒绝请求，请检查接口协议、模型或权限' : 'Server rejected request; check API protocol, model or permissions'))
+  return new ApiError(error.kind, (error.status ? 'HTTP ' + error.status : error.code) + ' · POST ' + route + ' · ' + info, error.status)
+}
+
+const genericChatRequest = async (url: string, apiKey: string, anthropic: boolean, body: string, signal: AbortSignal) => {
+  const route = anthropic ? '/messages' : '/chat/completions'
+  const native = await nativeChatRequest(url, apiKey, anthropic, body, signal, error => nativeFailure(error, route))
+  if (native) return native
+  return request(url, {
+    method: 'POST',
+    headers: {
+      ...(anthropic ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + apiKey }),
+      'Content-Type': 'application/json', Accept: 'text/event-stream',
+    },
+    body, signal,
+  })
 }
 
 const anthropicHeaders = (apiKey: string, beta: boolean): Record<string, string> => ({
@@ -172,21 +215,23 @@ export async function* streamMessage(
     return
   }
   const generic = provider.mode === 'anthropic'
-  const response = await request(generic ? `${provider.baseUrl}/messages` : `${ANTHROPIC_BASE_URL}/messages`, {
-    method: 'POST',
-    headers: {
-      ...(generic ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } : anthropicHeaders(apiKey, hasFile(body))),
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-    },
-    body: JSON.stringify(generic ? {
-      model: body.model, system: body.system, messages: plainMessages(body),
-      max_tokens: 8192, stream: true,
-    } : { ...body, stream: true }),
-    signal,
-  })
+  const response = generic
+    ? await genericChatRequest(provider.baseUrl + '/messages', apiKey, true, JSON.stringify({
+        model: body.model, system: body.system, messages: plainMessages(body), max_tokens: 8192, stream: true,
+      }), signal)
+    : await request(ANTHROPIC_BASE_URL + '/messages', {
+        method: 'POST',
+        headers: { ...anthropicHeaders(apiKey, hasFile(body)), 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({ ...body, stream: true }), signal,
+      })
   const contentType = response.headers.get('Content-Type') ?? ''
-  if (!response.body || !contentType.includes('text/event-stream')) {
+  if (!response.body || !contentType.toLowerCase().includes('text/event-stream')) {
+    if (generic) {
+      await response.body?.cancel().catch(() => {})
+      throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
+        ? 'POST /messages · 服务端没有返回 SSE 流式响应'
+        : 'POST /messages · Expected an SSE response')
+    }
     throw await readErrorResponse(response, 'protocol', '')
   }
   for await (const { event: eventName, data } of readServerSentEvents(response.body, signal)) {
@@ -237,17 +282,16 @@ type OpenAIChunk = {
 
 async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal: AbortSignal): AsyncGenerator<MessageStreamEvent> {
   const provider = useSettings.getState().provider
-  const response = await request(`${provider.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ model: body.model, messages: [
+  const response = await genericChatRequest(provider.baseUrl + '/chat/completions', apiKey, false,
+    JSON.stringify({ model: body.model, messages: [
       ...(body.system ? [{ role: 'system', content: body.system }] : []),
       ...plainMessages(body),
-    ], stream: true }),
-    signal,
-  })
-  if (!response.body || !response.headers.get('Content-Type')?.includes('text/event-stream')) {
-    throw await readErrorResponse(response, 'protocol', 'Expected SSE response')
+    ], stream: true }), signal)
+  if (!response.body || !response.headers.get('Content-Type')?.toLowerCase().includes('text/event-stream')) {
+    await response.body?.cancel().catch(() => {})
+    throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
+      ? 'POST /chat/completions · 服务端没有返回 SSE 流式响应'
+      : 'POST /chat/completions · Expected an SSE response')
   }
   let started = false
   let nextIndex = 0
