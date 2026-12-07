@@ -507,3 +507,8 @@
   .content { padding-top: 12px; margin-right: -16px; padding-right: 16px; }
   .themeOption { min-width: 84px; height: 65px; padding: 12px 8px; }
 }
+
+@media (max-width: 767px) {
+  .locationSelectors { flex-wrap: wrap; }
+  .locationSelectors > .regionSelect { flex: 1 0 100%; max-width: 100%; }
+}

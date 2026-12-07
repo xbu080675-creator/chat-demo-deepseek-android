@@ -116,7 +116,7 @@ export const ProviderSettings = () => {
         <small>{zh ? '仅在聊天按钮开启时发送对应参数；需中转站及模型实际支持，不支持会返回接口错误。搜索不是客户端本地搜索。' : 'Parameters are sent only when enabled in chat. The provider and model must support them; search is server-side.'}</small>
       </> : null}
       <button type="button" disabled={disabled || !model.trim() || (!key.trim() && !(sameEndpoint && savedKey))} onClick={save}>{zh ? '保存 API 与模型' : 'Save API and model'}</button>
-      <small role="status" aria-live="polite">{status || (zh ? '先填写地址和密钥，获取列表后选择模型。切换地址不会自动发送旧密钥；通用接口目前仅支持纯文本。' : 'Enter the URL and key, load the list and select a model. Old keys are not sent to new endpoints; generic APIs currently support text only.')}</small>
+      <small role="status" aria-live="polite">{status || (zh ? '先填写地址和密钥，获取列表后选择模型。切换地址不会自动发送旧密钥；通用接口目前仅支持纯文本；附件、专属语音服务和续写不是通用协议能力。' : 'Enter the URL and key, load the list and select a model. Old keys are not sent to new endpoints; generic APIs currently support text only; attachments, proprietary voice services and prefill are not portable.')}</small>
     </section>
   )
 }

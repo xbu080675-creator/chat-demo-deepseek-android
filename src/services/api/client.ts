@@ -10,6 +10,8 @@ import type {
   FileObject,
   FilePurpose,
   MessageStreamEvent,
+  MessageUsage,
+  TextCitation,
 } from './types.js'
 
 /** 构建期 API 地址，默认 https://api.deepseek.com；本地开发支持开发服务器代理 */
@@ -238,6 +240,7 @@ export async function* streamMessage(
     }
     throw await readErrorResponse(response, 'protocol', '')
   }
+  let genericUsage: MessageUsage | undefined
   for await (const { event: eventName, data } of readServerSentEvents(response.body, signal)) {
     let payload: unknown
     try {
@@ -253,7 +256,10 @@ export async function* streamMessage(
     if (eventName === 'error') {
       throw new ApiError('stream', data)
     }
-    const event = readMessageEvent(payload)
+    const normalized = generic ? normalizeAnthropicEvent(payload, genericUsage) : payload
+    const event = readMessageEvent(normalized)
+    if (generic && event?.type === 'message_start') genericUsage = event.message.usage
+    if (generic && event?.type === 'message_delta') genericUsage = event.usage ?? genericUsage
     if (!event) {
       continue
     }
@@ -277,10 +283,65 @@ const plainMessages = (body: CreateMessageRequest) => body.messages.flatMap((mes
   return content.trim() ? [{ role: message.role, content }] : []
 })
 
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+
+const tokenCount = (value: unknown, fallback = 0) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback
+
+// Standard Anthropic usage often omits cache fields; output updates omit input usage.
+const normalizeUsage = (value: unknown, previous?: MessageUsage): MessageUsage | undefined => {
+  const data = asRecord(value)
+  if (!data) return previous
+  return {
+    input_tokens: tokenCount(data.input_tokens, previous?.input_tokens),
+    output_tokens: tokenCount(data.output_tokens, previous?.output_tokens),
+    cache_creation_input_tokens: tokenCount(data.cache_creation_input_tokens, previous?.cache_creation_input_tokens),
+    cache_read_input_tokens: tokenCount(data.cache_read_input_tokens, previous?.cache_read_input_tokens),
+  }
+}
+
+const normalizeCitation = (value: unknown): TextCitation | null => {
+  const outer = asRecord(value)
+  const data = asRecord(outer?.url_citation) ?? outer
+  if (!data || typeof data.url !== 'string') return null
+  try {
+    const url = new URL(data.url)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.username || url.password) return null
+    return { type: 'web_search_result_location', url: url.href,
+      title: typeof data.title === 'string' ? data.title : null,
+      cited_text: typeof data.cited_text === 'string' ? data.cited_text : '', encrypted_index: '' }
+  } catch { return null }
+}
+
+const normalizeAnthropicEvent = (value: unknown, previous?: MessageUsage): unknown => {
+  const event = asRecord(value)
+  if (!event) return value
+  if (event.type === 'message_start') {
+    const message = asRecord(event.message)
+    if (message) return { ...event, message: { ...message, usage: normalizeUsage(message.usage) } }
+  }
+  if (event.type === 'message_delta') {
+    const delta = asRecord(event.delta)
+    if (delta) return { ...event, delta: { ...delta,
+      stop_reason: delta.stop_reason === 'stop_sequence' ? 'end_turn' : delta.stop_reason === 'pause_turn' ? 'tool_use' : delta.stop_reason,
+    }, usage: normalizeUsage(event.usage, previous) }
+  }
+  if (event.type === 'content_block_delta') {
+    const delta = asRecord(event.delta)
+    if (delta?.type === 'citations_delta') {
+      const citation = normalizeCitation(delta.citation)
+      if (citation) return { ...event, delta: { type: 'citations_delta', citation } }
+    }
+  }
+  return value
+}
+
 type OpenAIChunk = {
   id?: string
   model?: string
-  choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: string | null }[]
+  choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; annotations?: unknown[] }; finish_reason?: string | null }[]
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } }
 }
 
@@ -325,11 +386,11 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
       yield { type: 'message_start', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
     }
     if (chunk.usage) {
-      const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0
+      const cached = tokenCount(chunk.usage.prompt_tokens_details?.cached_tokens)
       usage = {
-        input_tokens: Math.max(0, (chunk.usage.prompt_tokens ?? 0) - cached),
+        input_tokens: Math.max(0, tokenCount(chunk.usage.prompt_tokens) - cached),
         cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
-        output_tokens: chunk.usage.completion_tokens ?? 0,
+        output_tokens: tokenCount(chunk.usage.completion_tokens),
       }
     }
     const choice = chunk.choices?.[0]
@@ -347,6 +408,20 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
       }
       yield { type: 'content_block_delta', index, delta: part.kind === 'thinking'
         ? { type: 'thinking_delta', thinking: part.value } : { type: 'text_delta', text: part.value } }
+    }
+    // Some search-compatible endpoints provide URL citations as streamed annotations.
+    const annotations = choice.delta?.annotations
+    if (Array.isArray(annotations)) {
+      const citations = annotations.map(normalizeCitation).filter((item): item is TextCitation => item !== null)
+      if (citations.length > 0) {
+        if (active !== 'text') {
+          if (active !== null) yield { type: 'content_block_stop', index }
+          index = nextIndex++
+          active = 'text'
+          yield { type: 'content_block_start', index, content_block: { type: 'text', text: '' } }
+        }
+        for (const citation of citations) yield { type: 'content_block_delta', index, delta: { type: 'citations_delta', citation } }
+      }
     }
     if (choice.finish_reason) {
       finished = true
