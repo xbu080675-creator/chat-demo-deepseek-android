@@ -110,7 +110,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                 </button>
               </>
             ) : null}
-            {notice.action === 'topUp' ? (
+            {notice.action === 'topUp' && canUsePrefill ? (
               <>
                 {' '}
                 <a

@@ -297,6 +297,10 @@ const LocaleSetting = () => {
 const TtsVoiceSetting = () => {
   const t = useTranslate()
   const ttsVoice = useSettings((state) => state.ttsVoice)
+  const nativeTools = useSettings(state => state.provider.mode === 'deepseek')
+  const zh = useSettings(state => state.locale === 'zh-CN')
+  if (!nativeTools) return <SettingCell label={t('settingsTtsVoice')} status={null}
+    action={<span style={{ fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }}>{zh ? '当前 API 未接入朗读服务' : 'No TTS service configured for this API'}</span>} />
   return (
     <SettingCell
       label={t('settingsTtsVoice')}
