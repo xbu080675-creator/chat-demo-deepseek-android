@@ -2,10 +2,17 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish signed stable GitHub Release'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - '.github/workflows/android.yml'
+      - 'src/**'
+      - 'android-wrapper/**'
 
 permissions:
   contents: read
@@ -14,6 +21,9 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      signed: ${{ steps.signing.outputs.signed }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -29,9 +39,18 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: Read Android release version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n "s/^export const APP_VERSION = '\\([0-9][0-9.]*\\)'$/\\1/p" src/services/updates.ts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Build upstream web assets
         run: |
           pnpm install --frozen-lockfile
+          pnpm type
           pnpm build
           test -f dist/index.html
           test -f dist/LICENSE
@@ -78,18 +97,71 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Assemble test APK
+      - name: Apply Android native configuration
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: python3 android-wrapper/configure.py "$RUNNER_TEMP/chat-demo-android/android" "$APP_VERSION"
+
+      - name: Detect fixed signing configuration
+        id: signing
+        env:
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+          PUBLISH: ${{ inputs.publish }}
+        shell: bash
+        run: |
+          if [[ -n "$ANDROID_SIGNING_BUNDLE" ]]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ "$PUBLISH" == 'true' ]]; then echo 'Fixed signing secret required for release'; exit 1; fi
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble APK
         shell: bash
         run: |
           cd "$RUNNER_TEMP/chat-demo-android/android"
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
           mkdir -p "$GITHUB_WORKSPACE/apk-output"
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/apk-output/chat-demo-android-v0.0.1-debug.apk"
+          if [[ "$SIGNED" == 'true' ]]; then
+            ./gradlew --no-daemon assembleRelease
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/apk-output/chat-demo-android-v$APP_VERSION-debug.apk"
+          fi
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
+
+      - name: Apply fixed signature and verify APK
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bash android-wrapper/sign.sh "$RUNNER_TEMP/chat-demo-android/android/app/build/outputs/apk/release/app-release-unsigned.apk" "apk-output/chat-demo-android-v$APP_VERSION.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: chat-demo-android-v0.0.1-debug
+          name: chat-demo-android-v${{ steps.version.outputs.version }}
           path: apk-output/*.apk
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && needs.android.outputs.signed == 'true'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chat-demo-android-v${{ needs.android.outputs.version }}
+          path: apk-output
+      - name: Publish signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          test -f "apk-output/chat-demo-android-v$APP_VERSION.apk"
+          gh release create "v$APP_VERSION" "apk-output/chat-demo-android-v$APP_VERSION.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$APP_VERSION" --notes "Unofficial Android client. Fixed-signature APK. Back up old debug-build history before migrating." --latest

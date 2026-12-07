@@ -1,0 +1,6 @@
+# Android wrapper
+The application embeds the original MIT web assets. Native shell is generated in CI.
+For fixed signing, add repository Actions secret ANDROID_SIGNING_BUNDLE (JSON with keystore: base64 PKCS12 and password; alias chatdemo). Keep a private offline backup. Never commit or disclose the secret.
+Without the secret, CI builds a debug APK. Debug builds are not update-compatible across CI runs. Export existing chat history before uninstalling a differently signed APK.
+Run Build Android APK with publish=true to publish a stable signed release after testing. The app checks GitHub Releases on startup and in settings. Increment APP_VERSION in src/services/updates.ts for future builds; versionCode and asset names are derived automatically.
+Generic OpenAI and Anthropic endpoints require HTTPS and browser/WebView CORS support. They currently support text only. DeepSeek extensions, including ASR/TTS, file IDs, search and prefill, are not portable. Changing endpoint clears the key; do not reuse keys across providers. User-selected endpoint receives the text chat history.

@@ -1,0 +1,105 @@
+from pathlib import Path
+import sys, re, xml.etree.ElementTree as ET
+root = Path(sys.argv[1])
+version = sys.argv[2]
+if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+    raise ValueError('Invalid version')
+major, minor, patch = map(int, version.split('.'))
+if minor >= 1000 or patch >= 1000:
+    raise ValueError('Invalid version components')
+code = major * 1000000 + minor * 1000 + patch
+if not 1 <= code <= 2100000000:
+    raise ValueError('Invalid Android versionCode')
+gradle = root / 'app/build.gradle'
+s = gradle.read_text()
+s, n = re.subn(r'versionCode\s+\d+', 'versionCode '+str(code), s)
+assert n == 1
+s, n = re.subn(r'versionName\s+["\'][^"\']+["\']', 'versionName "'+version+'"', s)
+assert n == 1
+gradle.write_text(s)
+manifest = root / 'app/src/main/AndroidManifest.xml'
+ns = 'http://schemas.android.com/apk/res/android'
+ET.register_namespace('android', ns)
+doc = ET.parse(manifest)
+top = doc.getroot()
+a = '{'+ns+'}'
+if not any(x.get(a+'name') == 'android.permission.RECORD_AUDIO' for x in top.findall('uses-permission')):
+    top.insert(0, ET.Element('uses-permission', {a+'name':'android.permission.RECORD_AUDIO'}))
+app = top.find('application')
+app.set(a+'allowBackup', 'false')
+app.set(a+'icon', '@drawable/chat_demo_icon')
+app.set(a+'roundIcon', '@drawable/chat_demo_icon')
+activity = app.find('activity')
+activity.set(a+'windowSoftInputMode', 'adjustResize')
+doc.write(manifest, encoding='utf-8', xml_declaration=True)
+styles = root / 'app/src/main/res/values/styles.xml'
+doc = ET.parse(styles)
+for style in doc.getroot().findall('style'):
+    if style.get('name') in ('AppTheme.NoActionBar','AppTheme.NoActionBarLaunch'):
+        for name, value in [('android:windowLightStatusBar','true'),('android:statusBarColor','#FFFFFF'),('android:navigationBarColor','#FFFFFF'),('android:windowLightNavigationBar','true')]:
+            item = next((x for x in style.findall('item') if x.get('name') == name), None)
+            if item is None: item = ET.SubElement(style, 'item', {'name':name})
+            item.text = value
+doc.write(styles, encoding='utf-8', xml_declaration=True)
+# Android 15+ edge-to-edge opt-out for targetSdk 35.
+v35 = styles.parent.parent / 'values-v35'
+v35.mkdir(exist_ok=True)
+v35styles = ET.parse(styles)
+for style in v35styles.getroot().findall('style'):
+    if style.get('name') in ('AppTheme.NoActionBar','AppTheme.NoActionBarLaunch'):
+        ET.SubElement(style,'item',{'name':'android:windowOptOutEdgeToEdgeEnforcement'}).text='true'
+v35styles.write(v35 / 'styles.xml', encoding='utf-8', xml_declaration=True)
+draw = styles.parent.parent / 'drawable'
+draw.mkdir(exist_ok=True)
+(draw / 'chat_demo_icon.xml').write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillColor="#4F6EF7" android:pathData="M0,0h108v108h-108z"/>
+<path android:fillColor="#FFFFFF" android:pathData="M29,32h50a8,8 0,0 1,8 8v27a8,8 0,0 1,-8 8h-24l-19,13v-13h-7a8,8 0,0 1,-8 -8v-27a8,8 0,0 1,8 -8z"/>
+<path android:strokeColor="#4F6EF7" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M36,48h36M36,60h24"/>
+</vector>""")
+java = root / 'app/src/main/java/io/github/xbu080675/chatdemo'
+java.mkdir(parents=True, exist_ok=True)
+(java / 'MainActivity.java').write_text("""package io.github.xbu080675.chatdemo;
+import android.os.Bundle;
+import android.content.res.Configuration;
+import androidx.core.view.WindowCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+  @Override public void onCreate(Bundle savedInstanceState) {
+    registerPlugin(ChatDemoBarsPlugin.class);
+    super.onCreate(savedInstanceState);
+    WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
+    boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    ChatDemoBarsPlugin.apply(this, dark);
+  }
+}
+""")
+(java / 'ChatDemoBarsPlugin.java').write_text("""package io.github.xbu080675.chatdemo;
+import android.app.Activity;
+import android.graphics.Color;
+import android.view.Window;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+@CapacitorPlugin(name = "ChatDemoBars")
+public class ChatDemoBarsPlugin extends Plugin {
+  public static void apply(Activity activity, boolean dark) {
+    Window window = activity.getWindow();
+    int color = dark ? Color.rgb(24, 25, 28) : Color.WHITE;
+    window.setStatusBarColor(color);
+    window.setNavigationBarColor(color);
+    WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+    controller.setAppearanceLightStatusBars(!dark);
+    controller.setAppearanceLightNavigationBars(!dark);
+  }
+  @PluginMethod public void setTheme(PluginCall call) {
+    getActivity().runOnUiThread(() -> {
+      apply(getActivity(), Boolean.TRUE.equals(call.getBoolean("dark", false)));
+      call.resolve();
+    });
+  }
+}
+""")
