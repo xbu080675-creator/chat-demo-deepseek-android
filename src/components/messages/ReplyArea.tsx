@@ -188,6 +188,7 @@ const StepItem = ({
             loading={thinking}
             finishImmediately={finishStepPlayback || message.status === 'stopped' || message.status === 'error'}
             animateOnMount={animateOnMount}
+            playbackWindowMs={message.deliveryMode === 'buffered' ? Math.min(2500, Math.max(700, text.length * 24)) : undefined}
             onPlaybackComplete={onPlaybackComplete}
             cacheKey={`${message.id}-${step.key}`}
             disableLink
@@ -203,6 +204,7 @@ const StepItem = ({
             loading={streaming && isLast}
             finishImmediately={finishStepPlayback || message.status === 'stopped' || message.status === 'error'}
             animateOnMount={animateOnMount}
+            playbackWindowMs={message.deliveryMode === 'buffered' ? Math.min(2500, Math.max(700, text.length * 24)) : undefined}
             onPlaybackComplete={onPlaybackComplete}
             cacheKey={`${message.id}-${step.key}`}
             disableLink={false}
