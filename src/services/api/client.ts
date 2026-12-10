@@ -245,7 +245,7 @@ export async function* streamMessage(
     throw await readErrorResponse(response, 'protocol', '')
   }
   let genericUsage: MessageUsage | undefined
-  for await (const { event: eventName, data } of readServerSentEvents(response.body, signal)) {
+  for await (const { event: eventName, data } of readServerSentEvents(response.body, signal, generic)) {
     let payload: unknown
     try {
       payload = JSON.parse(data)
@@ -377,7 +377,7 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
   let finished = false
   let reason: 'end_turn' | 'max_tokens' | 'tool_use' | 'refusal' = 'end_turn'
   let usage: import('./types.js').MessageUsage | undefined
-  for await (const { data } of readServerSentEvents(response.body, signal)) {
+  for await (const { data } of readServerSentEvents(response.body, signal, true)) {
     if (data.trim() === '[DONE]') { finished = true; break }
     let chunk: OpenAIChunk
     try {
