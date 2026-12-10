@@ -75,6 +75,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           className="ds-assistant-message-main-content"
           content={answer.markdown}
           loading={streaming}
+          finishImmediately={message.status === 'stopped' || message.status === 'error'}
           cacheKey={message.id}
           disableLink={false}
           sources={view.sources}
