@@ -99,10 +99,12 @@ export const CodeBlock = memo(function CodeBlock({
       unmounted = true
     }
   }, [lang, loaded, rerender])
+  const displayCode = useMemo(() => code.replace(/\r\n?/g, '\n'), [code])
+  const lineCount = useMemo(() => displayCode.split('\n').length, [displayCode])
   const renderedHtml = useMemo(() => {
     const name = lang !== null && loaded ? lang : 'plaintext'
-    return Prism.highlight(code, Prism.languages[name], name)
-  }, [code, lang, loaded])
+    return Prism.highlight(displayCode, Prism.languages[name], name)
+  }, [displayCode, lang, loaded])
   return (
     <div className="md-code-block">
       <div className="md-code-block-banner">
@@ -116,7 +118,14 @@ export const CodeBlock = memo(function CodeBlock({
       {isMermaid && showDiagram ? (
         <MermaidDiagram code={code} loading={loading} />
       ) : (
-        <pre dangerouslySetInnerHTML={{ __html: renderedHtml }}></pre>
+        <div className={styles.codeBody}>
+          <div className={styles.lineNumbers} aria-hidden="true">
+            {Array.from({ length: lineCount }, (_, i) => <div key={i}>{i + 1}</div>)}
+          </div>
+          <pre className={styles.codeScroll} tabIndex={0}>
+            <code className={styles.codeText} dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+          </pre>
+        </div>
       )}
     </div>
   )
