@@ -66,3 +66,12 @@
   gap: 8px;
   margin-top: 20px;
 }
+
+.content { box-shadow: var(--soft-raised); max-height: calc(100dvh - 24px); min-height: 0; }
+.main { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+@media (prefers-reduced-motion: no-preference) {
+  .overlay { animation: softShadeIn 190ms ease-out; }
+  .content { animation: softPanelIn 220ms cubic-bezier(.2,.8,.2,1); }
+}
+@keyframes softShadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes softPanelIn { from { opacity: 0; transform: translateY(20px) scale(.985); } to { opacity: 1; transform: none; } }
