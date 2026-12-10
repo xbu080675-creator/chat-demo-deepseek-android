@@ -11,6 +11,7 @@ import type { AssistantMessage as AssistantMessageType } from '../../services/ch
 import { openSettings } from '../settings/settingsDialogState.js'
 import { IconButton } from '../base/IconButton.js'
 import { Button } from '../base/Button.js'
+import { Modal } from '../base/Modal.js'
 import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
@@ -46,6 +47,7 @@ export const AssistantMessage = memo(function AssistantMessage({
 }) {
   const t = useTranslate()
   const zh = useSettings(state => state.locale === 'zh-CN')
+  const [usageOpen, setUsageOpen] = useState(false)
   const canUsePrefill = useSettings(state => state.provider.mode === 'deepseek')
   const view = useReplyView(message, streaming)
   const panelEntry = useSearchPanel((state) => state.entry)
@@ -216,6 +218,12 @@ export const AssistantMessage = memo(function AssistantMessage({
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
+            <IconButton
+              icon={<TokenUsageIcon />}
+              tooltip={zh ? '本轮 Token 用量' : 'Token usage'}
+              tooltipPlacement="bottom"
+              onClick={() => setUsageOpen(true)}
+            />
             {copyText ? <CopyButton text={copyText} /> : null}
             {responseText && !refused && canUsePrefill ? (
               <ReadAloudButton messageId={message.id} text={responseText} />
@@ -247,9 +255,62 @@ export const AssistantMessage = memo(function AssistantMessage({
           ) : null}
         </div>
       )}
+      {usageOpen ? <TokenUsageDialog message={message} zh={zh} onClose={() => setUsageOpen(false)} /> : null}
     </div>
   )
 })
+
+/** Stacked token icon, not a currency amount. */
+const TokenUsageIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <ellipse cx="8" cy="4" rx="5.2" ry="2.2" />
+    <path d="M2.8 4v4c0 1.2 2.3 2.2 5.2 2.2S13.2 9.2 13.2 8V4M2.8 8v4c0 1.2 2.3 2.2 5.2 2.2s5.2-1 5.2-2.2V8" />
+  </svg>
+)
+
+const TokenUsageDialog = ({ message, zh, onClose }: {
+  message: AssistantMessageType; zh: boolean; onClose: () => void
+}) => {
+  const counts = message.usage?.reportedTokens
+  const format = (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? new Intl.NumberFormat(zh ? 'zh-CN' : 'en-US').format(value) : '—'
+  const rows = [
+    [zh ? '输入 Token（合计）' : 'Input tokens (total)', counts?.input],
+    [zh ? '缓存命中' : 'Cached input', counts?.cached],
+    [zh ? '缓存未命中 / 基础输入' : 'Uncached / base input', counts?.uncached],
+    [zh ? '缓存写入' : 'Cache write', counts?.cacheWrite],
+    [zh ? '输出 Token' : 'Output tokens', counts?.output],
+    [zh ? '其中：推理 Token' : 'Of which: reasoning tokens', counts?.reasoning],
+  ] as const
+  return (
+    <Modal title={zh ? '本轮 Token 用量' : 'Token usage'} closable onClose={onClose}
+      className={styles.usageModal} mainClassName={styles.usageMain}>
+      <div className={styles.usageModel}>{message.model ?? (zh ? '未知模型' : 'Unknown model')}</div>
+      <div className={styles.usageTotal}>
+        <span>{zh ? '总用量' : 'Total usage'}</span>
+        <strong>{format(counts?.total)} <small>tokens</small></strong>
+      </div>
+      <dl className={styles.usageRows}>
+        {rows.map(([label, value]) => (
+          <div key={label} className={styles.usageRow}>
+            <dt>{label}</dt>
+            <dd>{format(value)}{format(value) !== '—' ? <small> tokens</small> : null}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className={styles.usageFootnote}>
+        {zh ? '统计来自本轮 API 响应。— 表示未提供或无法确定，不代表 0。缓存与推理明细不重复计入总量。' :
+          'From the API response. — means unavailable or unknown, not zero. Cache and reasoning details are not added twice.'}
+      </p>
+      {!counts ? <p className={styles.usageFootnote}>{zh
+        ? (message.usage ? '此历史记录没有可核实的分项统计。' : '服务端未返回可用的 Token 统计。')
+        : (message.usage ? 'This older record has no verified token breakdown.' : 'The provider returned no usable token counts.')}</p> : null}
+      {message.status !== 'done' ? <p className={styles.usageFootnote}>{zh ? '请求未正常完成，用量可能不完整。' : 'Request did not finish normally; usage may be incomplete.'}</p> : null}
+    </Modal>
+  )
+}
 
 /** Elapsed waiting time, not an estimate of model completion. */
 const WaitingStatus = ({ startedAt, buffered, zh }: { startedAt: number; buffered: boolean; zh: boolean }) => {
