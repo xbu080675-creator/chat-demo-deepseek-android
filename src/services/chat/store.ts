@@ -270,6 +270,7 @@ const createReply = (): AssistantMessage => {
     model: currentModel(),
     thinking,
     search,
+    ...(useSettings.getState().provider.deliveryMode === 'buffered' ? { deliveryMode: 'buffered' as const } : {}),
     prefix: useSettings.getState().provider.mode === 'deepseek',
     status: 'pending',
     blocks: [],
