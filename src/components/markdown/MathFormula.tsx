@@ -37,18 +37,28 @@ const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
   }, [input, isInline, katex])
 }
 
+/** One overflow container, one native KaTeX display wrapper.
+ * The inner max-content track centers short formulas and left-aligns the
+ * scroll origin of wide formulas so neither edge becomes unreachable. */
+const DisplayMath = ({ result }: { result: MathHtmlResult }) => (
+  <span className="ds-markdown-math" tabIndex={0}>
+    {result.renderMode === 'katex' ? (
+      <span className="ds-math-track" dangerouslySetInnerHTML={{ __html: result.html }} />
+    ) : (
+      <span className="ds-math-fallback">{result.html}</span>
+    )}
+  </span>
+)
+
 export const MathBlock = memo(function MathBlock({ value }: { value: string }) {
-  const { html, renderMode } = useMathHtml(value, false)
-  if (renderMode === 'fallback') {
-    return <span className="ds-markdown-math ds-math-fallback" style={{ display: 'block' }}>{html}</span>
-  }
-  return <span className="katex-display ds-markdown-math" dangerouslySetInnerHTML={{ __html: html }} />
+  return <DisplayMath result={useMathHtml(value, false)} />
 })
 
 export const InlineMath = memo(function InlineMath({ value, display = false }: { value: string; display?: boolean }) {
-  const { html, renderMode } = useMathHtml(value, !display)
-  if (renderMode === 'fallback') {
-    return <span className="ds-math-fallback">{html}</span>
+  const result = useMathHtml(value, !display)
+  if (display) return <DisplayMath result={result} />
+  if (result.renderMode === 'fallback') {
+    return <span className="ds-math-fallback">{result.html}</span>
   }
-  return <span className={display ? 'katex-display ds-markdown-math' : undefined} dangerouslySetInnerHTML={{ __html: html }} />
+  return <span className="ds-inline-math" dangerouslySetInnerHTML={{ __html: result.html }} />
 })
