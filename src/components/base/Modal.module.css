@@ -75,3 +75,18 @@
 }
 @keyframes softShadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes softPanelIn { from { opacity: 0; transform: translateY(20px) scale(.985); } to { opacity: 1; transform: none; } }
+
+
+.overlay { background-color: rgba(12,20,36,calc(var(--overlay-opacity) * var(--jelly-scrim, 1))); transition: background-color 200ms ease; backdrop-filter: blur(3px); }
+.content { border-radius: 34px; background: var(--jelly-solid); border: 1px solid var(--jelly-edge); box-shadow: var(--jelly-reflection); }
+@supports (backdrop-filter: blur(10px)) {
+  .content { background: var(--jelly-material); backdrop-filter: blur(18px) saturate(1.22); }
+}
+@media (max-width: 767px) {
+  .header { position: relative; padding-top: 12px; }
+  .header::before { content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 34px; height: 4px; border-radius: 10px; background: var(--dsw-alias-label-tertiary); opacity: .50; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .content { animation: jellyPanelIn 280ms var(--jelly-spring); }
+}
+@keyframes jellyPanelIn { from { opacity: 0; transform: translateY(22px) scale(.98,.95); } to { opacity: 1; transform: none; } }
