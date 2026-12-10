@@ -226,7 +226,21 @@
   overflow-x: auto;
   overflow-y: hidden;
   max-width: 100%;
-  padding: 4px;
+  box-sizing: border-box;
+  padding: 6px 4px;
+  overscroll-behavior-x: contain;
+}
+.ds-markdown-math > .katex-display {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  text-align: center;
+}
+.ds-markdown-math .katex { white-space: nowrap; }
+.ds-markdown .ds-math-fallback {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--ds-font-family-code);
 }
 
 .ds-markdown > * .ds-markdown-math {
@@ -338,8 +352,9 @@
   font: var(--dsl-code-block-content-font);
   padding: 16px;
   margin: 0 !important;
-  white-space: pre-wrap;
-  word-break: break-all;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
 }
 
 .markdown-table-wrapper {
