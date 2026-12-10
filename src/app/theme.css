@@ -252,49 +252,57 @@ body {
   --dsw-font-xs-13: 13px/20px var(--dsw-font-family);
 }
 
-/* Lens-inspired optical jelly: independent CSS implementation, no GPU renderer. */
+/* Quiet reading canvas; optical accents belong to controls, never to all text. */
 body {
-  --jelly-canvas: #eef3fb;
-  --jelly-environment: radial-gradient(ellipse at 8% 5%, #c6e8fb 0, transparent 47%), radial-gradient(ellipse at 94% 28%, #dce0ff 0, transparent 52%), radial-gradient(ellipse at 12% 96%, #ffe4d9 0, transparent 48%), #f3f6fc;
-  --jelly-solid: #f5f8fe;
-  --jelly-material: linear-gradient(135deg, rgba(255,255,255,.80), rgba(231,241,255,.45) 55%, rgba(255,241,234,.48));
-  --jelly-control: linear-gradient(150deg, rgba(255,255,255,.88), rgba(219,234,253,.65));
-  --jelly-bubble: linear-gradient(145deg, rgba(237,248,255,.94), rgba(199,221,251,.83));
-  --jelly-accent: linear-gradient(155deg, #386ac7 0%, #345fca 45%, #294bb5 100%);
-  --jelly-accent-ink: #2045a6;
-  --jelly-selected: linear-gradient(150deg, #e5f4ff, #c5dbff);
-  --jelly-edge: rgba(95,122,164,.20);
-  --jelly-reflection: inset 0 1px 1px rgba(255,255,255,.94), inset 1px 0 1px rgba(255,255,255,.55), inset 0 -2px 3px rgba(105,151,224,.12), 0 9px 24px -9px rgba(37,74,134,.28);
-  --jelly-pressed: inset 0 2px 7px rgba(71,105,164,.18), inset 0 1px 1px rgba(255,255,255,.50), 0 2px 7px rgba(39,80,150,.10);
-  --jelly-accent-shadow: inset 0 1px 1px rgba(255,255,255,.58), inset 0 -2px 4px rgba(25,62,145,.22), 0 5px 16px rgba(58,115,230,.30);
-  --jelly-spring: cubic-bezier(.18,.90,.25,1.18);
+  --jelly-canvas: #f8f9fc;
+  --jelly-environment: #f8f9fc;
+  --jelly-solid: #fbfcff;
+  --jelly-sheet: #fbfcff;
+  --jelly-sidebar: #f3f5f9;
+  --jelly-material: #fbfcff;
+  --jelly-control: linear-gradient(155deg, #ffffff, #eef3fb);
+  --jelly-bubble: #e8effa;
+  --jelly-accent: linear-gradient(155deg, #527ed6, #355dc0 68%, #2c4fa9);
+  --jelly-accent-ink: #264f9c;
+  --jelly-selected: #e3ecfc;
+  --jelly-edge: rgba(86,113,149,.16);
+  --jelly-reflection: inset 0 1px 0 rgba(255,255,255,.8), 0 2px 7px rgba(46,64,94,.08);
+  --jelly-pressed: inset 0 2px 5px rgba(71,105,164,.15), 0 1px 1px rgba(39,80,150,.06);
+  --jelly-accent-shadow: inset 0 1px 1px rgba(255,255,255,.32), 0 3px 7px rgba(58,115,230,.22);
+  --jelly-spring: cubic-bezier(.18,.90,.25,1.12);
   --soft-canvas: var(--jelly-canvas); --soft-surface: var(--jelly-solid);
   --soft-raised: var(--jelly-reflection); --soft-pressed: var(--jelly-pressed);
   --dsw-alias-bg-base: var(--jelly-canvas);
-  --dsw-alias-bg-layer-2: var(--jelly-solid);
+  --dsw-alias-bg-layer-2: var(--jelly-sheet);
   --dsw-alias-bg-layer-3: var(--jelly-solid);
   --dsw-specific-input-major: var(--jelly-solid);
-  --dsw-specific-sidebar-fill: var(--jelly-solid);
-  --dsw-specific-bubble: #d6e6fa;
+  --dsw-specific-sidebar-fill: var(--jelly-sidebar);
+  --dsw-specific-bubble: #e8effa;
+  --dsw-alias-markdown-code-block: #eff2f7;
+  --dsw-alias-markdown-code-block-banner: #eff2f7;
 }
 body[data-ds-dark-theme] {
-  --jelly-canvas: #171d2a;
-  --jelly-environment: radial-gradient(ellipse at 5% 2%, #253c59 0, transparent 46%), radial-gradient(ellipse at 94% 32%, #353450 0, transparent 51%), radial-gradient(ellipse at 15% 98%, #3a2938 0, transparent 45%), #141923;
-  --jelly-solid: #242b39;
-  --jelly-material: linear-gradient(135deg, rgba(55,69,91,.86), rgba(31,40,58,.81) 57%, rgba(52,43,62,.78));
-  --jelly-control: linear-gradient(145deg, rgba(72,88,115,.72), rgba(38,48,67,.90));
-  --jelly-bubble: linear-gradient(145deg, rgba(60,89,137,.94), rgba(40,57,92,.93));
-  --jelly-accent: linear-gradient(155deg, #3f6ec8 0%, #3f64cc 49%, #3049ac 100%);
-  --jelly-accent-ink: #f4f8ff;
-  --jelly-selected: linear-gradient(145deg, #405c85, #324873);
-  --jelly-edge: rgba(196,217,255,.15);
-  --jelly-reflection: inset 0 1px 1px rgba(217,235,255,.23), inset 1px 0 1px rgba(206,225,255,.09), inset 0 -2px 3px rgba(7,14,29,.40), 0 9px 24px -8px rgba(0,0,0,.48);
-  --jelly-pressed: inset 0 2px 7px rgba(0,0,0,.42), inset 0 1px 1px rgba(206,225,255,.12);
-  --jelly-accent-shadow: inset 0 1px 1px rgba(255,255,255,.42), inset 0 -2px 4px rgba(7,16,60,.36), 0 5px 16px rgba(21,43,110,.45);
+  --jelly-canvas: #191d25;
+  --jelly-environment: #191d25;
+  --jelly-solid: #242a35;
+  --jelly-sheet: #252b36;
+  --jelly-sidebar: #202630;
+  --jelly-material: #252b36;
+  --jelly-control: linear-gradient(155deg, #394555, #293442);
+  --jelly-bubble: #293c58;
+  --jelly-accent: linear-gradient(155deg, #527bd3, #3a5fbf 70%, #304da7);
+  --jelly-accent-ink: #d9e7ff;
+  --jelly-selected: #354c70;
+  --jelly-edge: rgba(196,217,255,.13);
+  --jelly-reflection: inset 0 1px 0 rgba(217,235,255,.12), 0 2px 8px rgba(0,0,0,.19);
+  --jelly-pressed: inset 0 2px 6px rgba(0,0,0,.28);
+  --jelly-accent-shadow: inset 0 1px 1px rgba(255,255,255,.24), 0 3px 8px rgba(0,0,0,.24);
   --dsw-alias-bg-base: var(--jelly-canvas);
-  --dsw-alias-bg-layer-2: var(--jelly-solid);
+  --dsw-alias-bg-layer-2: var(--jelly-sheet);
   --dsw-alias-bg-layer-3: var(--jelly-solid);
   --dsw-specific-input-major: var(--jelly-solid);
-  --dsw-specific-sidebar-fill: var(--jelly-solid);
-  --dsw-specific-bubble: #2c4163;
+  --dsw-specific-sidebar-fill: var(--jelly-sidebar);
+  --dsw-specific-bubble: #293c58;
+  --dsw-alias-markdown-code-block: #222936;
+  --dsw-alias-markdown-code-block-banner: #222936;
 }

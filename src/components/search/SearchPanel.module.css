@@ -74,3 +74,5 @@
 
 .panel { background: var(--jelly-solid); box-shadow: var(--jelly-reflection); }
 @supports (backdrop-filter: blur(10px)) { .panel { background: var(--jelly-material); backdrop-filter: blur(14px) saturate(1.15); } }
+
+.panel { background: var(--jelly-sheet); backdrop-filter: none; }

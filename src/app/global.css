@@ -62,5 +62,17 @@ body.change-theme *::after {
 }
 [data-jelly-scrim-moving] { transition: none !important; animation: none !important; }
 @media (pointer: coarse), (max-width: 767px) {
-  [data-jelly-grip="vertical"] { touch-action: pan-x; }
+  [data-jelly-grip="vertical"] { touch-action: none; }
 }
+
+/* Do not rearm entrance keyframes after a drag settles at the rest pose. */
+[data-jelly-interacted] { animation: none !important; }
+
+/* Scoped optical canvas. Only control rows are rendered by the upstream shader.
+   Text, scroll containers, input controls, and portal overlays remain ordinary DOM. */
+.lens-stage { position: relative; isolation: isolate; }
+.lens-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; border-radius: inherit; }
+.lens-canvas[hidden] { display: none !important; }
+.lens-stage.webgl-ready [data-glass] { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }
+.lens-stage [data-glass][aria-pressed=true] { --glass-selection: 1; }
+.lens-stage.webgl-ready [data-glass]:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }

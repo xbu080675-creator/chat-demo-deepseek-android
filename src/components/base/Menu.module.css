@@ -54,3 +54,5 @@
 .menu { border: 1px solid var(--jelly-edge); border-radius: 20px; background: var(--jelly-solid); box-shadow: var(--jelly-reflection); }
 @supports (backdrop-filter: blur(10px)) { .menu { background: var(--jelly-material); backdrop-filter: blur(14px) saturate(1.2); } }
 .option { border-radius: 14px; }
+
+.menu { background: var(--jelly-sheet); backdrop-filter: none; }

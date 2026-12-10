@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isDismissSwipe, signedDistance, dragAxis, dragPose, shouldRelease } from '../src/app/swipeDismiss.ts'
+import { isDismissSwipe, signedDistance, dragAxis, dragPose, shouldRelease, heldDistance, heldPose } from '../src/app/swipeDismiss.ts'
 test('outward motion closes only in the intended direction', () => {
   assert.equal(isDismissSwipe(4, 100, 'down'), true)
   assert.equal(isDismissSwipe(4, -100, 'up'), true)
@@ -40,4 +40,16 @@ test('release commits for sufficient distance or a fast flick; otherwise returns
   assert.equal(shouldRelease(129, 600, 0), true)
   assert.equal(shouldRelease(60, 200, 0), true)
   assert.equal(shouldRelease(200, 0, 1), false)
+})
+
+test('a single held gesture moves down then reverses past rest continuously', () => {
+  const distances = [0, 24, 80, 140, 90, 40, 0, -25, -100, -10, 0, 60]
+  assert.deepEqual(distances.map(d => Number(heldDistance(d).toFixed(3))), [0,24,80,140,90,40,0,-4.5,-14,-1.8,0,60])
+  const poses = distances.map(d => heldPose(d, 600, 'down'))
+  assert.match(poses[4].transform, /translate3d\(0,90px,0\)/)
+  assert.match(poses[6].transform, /translate3d\(0,0px,0\)/)
+  assert.match(poses[7].transform, /translate3d\(0,-4.5px,0\)/)
+  assert.equal(poses[7].scrim, 1)
+  assert.match(poses[11].transform, /translate3d\(0,60px,0\)/)
+  assert.equal(shouldRelease(Math.max(0, distances[8]),600,0), false)
 })

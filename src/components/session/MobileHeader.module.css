@@ -27,3 +27,9 @@
 .header { padding: 5px 10px; }
 .header > button { border: 1px solid var(--jelly-edge); background: var(--jelly-control); box-shadow: var(--jelly-reflection); }
 .title { border-radius: 22px; margin-inline: 9px; }
+
+.header { height: 56px; padding: 4px 10px; gap: 5px; border-bottom: 1px solid var(--jelly-edge); background: var(--jelly-canvas); }
+.header > button { box-shadow: none; border: 0; background: transparent; }
+.header > button:not(.title) { background: var(--jelly-control); box-shadow: var(--jelly-reflection); }
+.title { background: transparent; border: 0; box-shadow: none; margin-inline: 5px; border-radius: 12px; font-size: 14px; font-weight: 500; }
+.title small { font-size: 11px; font-weight: 400; }

@@ -67,26 +67,32 @@
   margin-top: 20px;
 }
 
-.content { box-shadow: var(--soft-raised); max-height: calc(100dvh - 24px); min-height: 0; }
+
+.overlay {
+  background-color: rgba(15,23,38,calc(var(--overlay-opacity) * var(--jelly-scrim,1)));
+  backdrop-filter: blur(4px);
+  transition: background-color 180ms ease;
+}
+.content {
+  border-radius: 26px;
+  max-height: calc(100dvh - 24px);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--jelly-sheet);
+  border: 1px solid var(--jelly-edge);
+  box-shadow: 0 12px 40px rgba(15,23,38,.15), inset 0 1px 0 rgba(255,255,255,.18);
+  backdrop-filter: none;
+}
+.header { flex-shrink: 0; }
 .main { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.footer { flex-shrink: 0; }
+@media (max-width: 767px) {
+  .header { position: relative; padding-top: 16px; }
+  .header::before { content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 32px; height: 4px; border-radius: 4px; background: var(--dsw-alias-label-tertiary); opacity: .40; }
+}
 @media (prefers-reduced-motion: no-preference) {
-  .overlay { animation: softShadeIn 190ms ease-out; }
-  .content { animation: softPanelIn 220ms cubic-bezier(.2,.8,.2,1); }
+  .overlay { animation: softShadeIn 170ms ease-out; }
+  .content { animation: sheetEnter 230ms cubic-bezier(.2,.75,.25,1); }
 }
 @keyframes softShadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes softPanelIn { from { opacity: 0; transform: translateY(20px) scale(.985); } to { opacity: 1; transform: none; } }
-
-
-.overlay { background-color: rgba(12,20,36,calc(var(--overlay-opacity) * var(--jelly-scrim, 1))); transition: background-color 200ms ease; backdrop-filter: blur(3px); }
-.content { border-radius: 34px; background: var(--jelly-solid); border: 1px solid var(--jelly-edge); box-shadow: var(--jelly-reflection); }
-@supports (backdrop-filter: blur(10px)) {
-  .content { background: var(--jelly-material); backdrop-filter: blur(18px) saturate(1.22); }
-}
-@media (max-width: 767px) {
-  .header { position: relative; padding-top: 12px; }
-  .header::before { content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 34px; height: 4px; border-radius: 10px; background: var(--dsw-alias-label-tertiary); opacity: .50; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .content { animation: jellyPanelIn 280ms var(--jelly-spring); }
-}
-@keyframes jellyPanelIn { from { opacity: 0; transform: translateY(22px) scale(.98,.95); } to { opacity: 1; transform: none; } }
+@keyframes sheetEnter { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
