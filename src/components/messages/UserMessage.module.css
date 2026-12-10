@@ -110,3 +110,6 @@
 @media (prefers-reduced-motion: reduce) {
   .actions { transition: none; }
 }
+
+.bubble { box-shadow: var(--soft-raised); }
+.editor { border-radius: 22px; box-shadow: var(--soft-raised); }
