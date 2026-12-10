@@ -154,7 +154,10 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && needs.android.outputs.signed == 'true'
+    concurrency:
+      group: android-stable-publish
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && needs.android.result == 'success' && needs.android.outputs.signed == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: android
     runs-on: ubuntu-latest
     permissions:
@@ -170,4 +173,17 @@ jobs:
           APP_VERSION: ${{ needs.android.outputs.version }}
         run: |
           test -f "apk-output/chat-demo-android-v$APP_VERSION.apk"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo "Skipping stale main build; newer commit is available"
+            exit 0
+          fi
+          if gh release view "v$APP_VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$APP_VERSION already exists; no asset replacement"
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$APP_VERSION" >/dev/null 2>&1; then
+            echo "Existing version tag without Release; refusing to reuse a potentially different commit"
+            exit 1
+          fi
           gh release create "v$APP_VERSION" "apk-output/chat-demo-android-v$APP_VERSION.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$APP_VERSION" --notes "Unofficial Android client. Fixed-signature APK. Back up old debug-build history before migrating." --latest

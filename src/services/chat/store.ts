@@ -255,9 +255,13 @@ export const bindChatPersistence = () => {
   }
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('pagehide', save)
+  window.addEventListener('chat-demo:pause', save)
+  window.addEventListener('chat-demo:resume', save)
   return () => {
     document.removeEventListener('visibilitychange', onVisibilityChange)
     window.removeEventListener('pagehide', save)
+    window.removeEventListener('chat-demo:pause', save)
+    window.removeEventListener('chat-demo:resume', save)
   }
 }
 

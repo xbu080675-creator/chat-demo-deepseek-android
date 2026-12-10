@@ -72,6 +72,7 @@ java.mkdir(parents=True, exist_ok=True)
 import android.os.Bundle;
 import android.content.res.Configuration;
 import androidx.core.view.WindowCompat;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -84,6 +85,27 @@ public class MainActivity extends BridgeActivity {
     WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
     boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     ChatDemoBarsPlugin.apply(this, dark);
+    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+      @Override public void handleOnBackPressed() {
+        if (getBridge() == null || getBridge().getWebView() == null) { moveTaskToBack(true); return; }
+        getBridge().getWebView().evaluateJavascript("!window.dispatchEvent(new Event('chat-demo:back',{cancelable:true}))", value -> {
+          if (!"true".equals(value) && !isFinishing()) moveTaskToBack(true);
+        });
+      }
+    });
+  }
+  @Override public void onPause() {
+    emitLifecycle("chat-demo:pause");
+    super.onPause();
+  }
+  @Override public void onResume() {
+    super.onResume();
+    emitLifecycle("chat-demo:resume");
+  }
+  private void emitLifecycle(String event) {
+    if (getBridge() != null && getBridge().getWebView() != null) {
+      getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event('" + event + "'))", null);
+    }
   }
 }
 """)
@@ -101,7 +123,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class ChatDemoBarsPlugin extends Plugin {
   public static void apply(Activity activity, boolean dark) {
     Window window = activity.getWindow();
-    int color = dark ? Color.rgb(24, 25, 28) : Color.WHITE;
+    int color = dark ? Color.rgb(25, 27, 33) : Color.rgb(237, 241, 247);
     window.setStatusBarColor(color);
     window.setNavigationBarColor(color);
     WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());

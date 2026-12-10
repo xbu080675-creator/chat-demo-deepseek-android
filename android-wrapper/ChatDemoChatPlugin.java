@@ -9,6 +9,11 @@ import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.content.Intent;
 import android.util.Base64;
 import java.io.InputStream;
 import java.io.IOException;
@@ -44,6 +49,7 @@ public class ChatDemoChatPlugin extends Plugin {
   private final ExecutorService readers = Executors.newFixedThreadPool(MAX_STREAMS);
   private static final int MAX_PENDING = 8 * 1024 * 1024;
   private final AtomicBoolean destroyed = new AtomicBoolean();
+  private final Handler main = new Handler(Looper.getMainLooper());
   private final OkHttpClient client = new OkHttpClient.Builder()
       .connectTimeout(30, TimeUnit.SECONDS).readTimeout(300, TimeUnit.SECONDS)
       .writeTimeout(120, TimeUnit.SECONDS).followRedirects(false)
@@ -194,8 +200,9 @@ public class ChatDemoChatPlugin extends Plugin {
           if (!opened) call.reject(failure);
         } finally {
           stream.complete(failure);
-          GenerationForegroundService.finish(id);
+          // Keep foreground protection until JS drains the response, bounded to two minutes.
           if (!opened) dispose(id, stream);
+          else main.postDelayed(() -> { if (streams.get(id) == stream) GenerationForegroundService.finish(id); }, 120000L);
         }
       });
     } catch (RejectedExecutionException error) {
@@ -255,6 +262,24 @@ public class ChatDemoChatPlugin extends Plugin {
     Stream stream = streams.get(id);
     if (stream != null) dispose(id, stream);
     call.resolve();
+  }
+
+  @PluginMethod public void backgroundStatus(PluginCall call) {
+    JSObject result = new JSObject();
+    try {
+      PowerManager power = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+      result.put("unrestricted", Build.VERSION.SDK_INT < 23 || power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+      result.put("activeStreams", streams.size());
+    } catch (Exception ignored) {}
+    call.resolve(result);
+  }
+
+  @PluginMethod public void openBatterySettings(PluginCall call) {
+    try {
+      Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+      getActivity().startActivity(intent);
+      call.resolve();
+    } catch (Exception error) { call.reject("UNAVAILABLE"); }
   }
 
   // Android's historical exit reason contains no chat text, endpoint or credential.

@@ -251,3 +251,19 @@ body {
 
   --dsw-font-xs-13: 13px/20px var(--dsw-font-family);
 }
+
+/* Soft relief, with accessible foreground contrast. */
+body {
+  --soft-canvas: #edf1f7; --soft-surface: #f8faff;
+  --soft-raised: 0 7px 20px rgba(45,60,90,.09), 0 2px 5px rgba(45,60,90,.07), inset 0 1px 0 rgba(255,255,255,.9);
+  --soft-pressed: inset 2px 3px 7px rgba(45,60,90,.13), inset -2px -2px 5px rgba(255,255,255,.65);
+  --dsw-alias-bg-base: var(--soft-canvas); --dsw-alias-bg-layer-2: var(--soft-surface); --dsw-alias-bg-layer-3: var(--soft-surface);
+  --dsw-specific-input-major: var(--soft-surface); --dsw-specific-sidebar-fill: var(--soft-canvas); --dsw-specific-bubble: #e0e9fa;
+}
+body[data-ds-dark-theme] {
+  --soft-canvas: #191b21; --soft-surface: #252832;
+  --soft-raised: 0 7px 20px rgba(0,0,0,.28), 0 2px 5px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.08);
+  --soft-pressed: inset 2px 3px 7px rgba(0,0,0,.35), inset -2px -2px 5px rgba(255,255,255,.04);
+  --dsw-alias-bg-base: var(--soft-canvas); --dsw-alias-bg-layer-2: var(--soft-surface); --dsw-alias-bg-layer-3: var(--soft-surface);
+  --dsw-specific-input-major: var(--soft-surface); --dsw-specific-sidebar-fill: var(--soft-canvas); --dsw-specific-bubble: #303d56;
+}

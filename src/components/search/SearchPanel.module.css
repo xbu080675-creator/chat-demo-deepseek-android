@@ -64,3 +64,9 @@
     border-left: none;
   }
 }
+
+@media not all and (min-width: 768px) {
+  .panel { box-shadow: var(--soft-raised); }
+  @media (prefers-reduced-motion: no-preference) { .panel { animation: searchSoftIn 230ms cubic-bezier(.2,.8,.2,1); } }
+}
+@keyframes searchSoftIn { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }

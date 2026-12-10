@@ -98,3 +98,9 @@
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
+
+.trigger { box-shadow: var(--soft-raised); }
+.trigger:active { box-shadow: var(--soft-pressed); }
+.menu { box-shadow: var(--soft-raised); overscroll-behavior: contain; }
+@media (prefers-reduced-motion: no-preference) { .menu { animation: selectSoftIn 150ms ease-out; } }
+@keyframes selectSoftIn { from { opacity: 0; } to { opacity: 1; } }

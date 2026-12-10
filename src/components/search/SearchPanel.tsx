@@ -1,3 +1,6 @@
+import { useRef } from 'react'
+import { useOverlayBack, useSwipeDismiss, useAnimatedClose } from '../../app/overlays.js'
+import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import { IconCloseOutline16 } from '../base/icons.js'
 import { IconButton } from '../base/IconButton.js'
@@ -10,11 +13,16 @@ export const SearchPanel = () => {
   const t = useTranslate()
   const entry = useSearchPanel((state) => state.entry)
   const sources = useSearchPanel((state) => state.sources)
+  const mobile = useIsMobile()
+  const ref = useRef<HTMLElement>(null)
+  const close = useAnimatedClose(ref, closeSearchPanel, 'right')
+  useOverlayBack(!!entry, close, 40)
+  useSwipeDismiss(ref, !!entry && mobile, 'right', close)
   if (!entry) {
     return null
   }
   return (
-    <aside className={styles.panel}>
+    <aside ref={ref} className={styles.panel}>
       <div className={styles.header}>
         <div role="heading" className={styles.title}>
           {t('searchResult')}
@@ -22,7 +30,7 @@ export const SearchPanel = () => {
         <IconButton
           icon={<IconCloseOutline16 />}
           aria-label={t('close')}
-          onClick={closeSearchPanel}
+          onClick={close}
         />
       </div>
       <div className={styles.content}>
