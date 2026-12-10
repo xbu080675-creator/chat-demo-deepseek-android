@@ -267,7 +267,7 @@ export async function* streamMessage(
     if (!event) {
       continue
     }
-    yield event
+    yield generic && event.type === 'message_start' ? { ...event, deliveryMode: 'stream' } : event
     if (event.type === 'message_stop') {
       return
     }
@@ -391,7 +391,7 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     }
     if (!started) {
       started = true
-      yield { type: 'message_start', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
+      yield { type: 'message_start', deliveryMode: 'stream', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
     }
     if (chunk.usage) {
       const cached = tokenCount(chunk.usage.prompt_tokens_details?.cached_tokens)
