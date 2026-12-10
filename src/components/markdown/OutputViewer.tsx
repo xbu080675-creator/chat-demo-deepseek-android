@@ -61,7 +61,7 @@ export const OutputViewer = ({ source, markdown, sources, onClose }: {
   const chosen = blocks.filter(block => selected[block.id])
   const values = chosen.map(block => ({
     block,
-    value: block.kind === 'code' && lineSelections[block.id] !== undefined ? (lineSelections[block.id].length ? selectSourceLines(block.value, lineSelections[block.id].join(',')) : null) : block.value,
+    value: block.kind === 'code' && lineSelections[block.id] !== undefined && lineSelections[block.id].length !== sourceLines(block.value).length ? (lineSelections[block.id].length ? selectSourceLines(block.value, lineSelections[block.id].join(',')) : null) : block.value,
   }))
   const canCopy = values.length > 0 && values.every(item => item.value !== null)
   const copySelected = (asMarkdown: boolean) => {
