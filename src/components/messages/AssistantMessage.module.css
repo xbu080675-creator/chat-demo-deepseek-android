@@ -137,3 +137,13 @@
     --search-row-site-logo-color: var(--dsw-alias-interactive-bg-hover);
   }
 }
+
+/* Touch screens have no persistent hover; keep history actions reachable. */
+@media (hover: none), (pointer: coarse) {
+  .actions { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions, .summary { transition: none; }
+  .waitingDot { animation: none; opacity: 0.7; }
+}
