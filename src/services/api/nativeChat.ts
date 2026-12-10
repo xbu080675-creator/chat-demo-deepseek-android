@@ -1,6 +1,6 @@
 // Android native streaming transport.
 type NativePlugin = {
-  openStream(options: { id: string; url: string; key: string; anthropic: boolean; body: string }): Promise<{ contentType: string }>
+  openStream(options: { id: string; url: string; key: string; anthropic: boolean; body: string }): Promise<{ contentType: string; gatewayRequestId?: string }>
   readStream(options: { id: string }): Promise<{ done: boolean; data?: string }>
   closeStream(options: { id: string }): Promise<void>
 }
@@ -68,7 +68,9 @@ export async function nativeChatRequest(
       },
       cancel() { close() },
     })
-    return new Response(stream, { status: 200, headers: { 'Content-Type': opened.contentType || 'application/octet-stream' } })
+    const headers = new Headers({ 'Content-Type': opened.contentType || 'application/octet-stream' })
+    if (opened.gatewayRequestId && /^[A-Za-z0-9._:-]{1,256}$/.test(opened.gatewayRequestId)) headers.set('X-Oneapi-Request-Id', opened.gatewayRequestId)
+    return new Response(stream, { status: 200, headers })
   } catch (error) {
     close()
     if (signal.aborted) throw signal.reason
