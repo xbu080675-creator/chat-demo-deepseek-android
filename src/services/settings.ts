@@ -67,8 +67,7 @@ type Settings = {
 
 const KEYS = {
   apiKey: 'chat-demo:api-key',
-  profiles: 'chat-demo:api-profiles-v1',
-  activeProfileId: 'chat-demo:active-api-profile-v1',
+  apiProfiles: 'chat-demo:api-profile-state-v1',
   provider: 'chat-demo:provider',
   modelIds: 'chat-demo:model-ids',
   locale: 'chat-demo:locale',
@@ -137,16 +136,12 @@ const validModelIds = (value: unknown): string[] => Array.isArray(value)
   ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256))].slice(0, 10000) : []
 
 const initialApiState = () => {
-  let provider = DEFAULT_PROVIDER
-  let modelIds: string[] = []
-  try { provider = normalizeProvider(JSON.parse(read(KEYS.provider) ?? 'null') ?? DEFAULT_PROVIDER) } catch { /* legacy default */ }
-  try { modelIds = validModelIds(JSON.parse(read(KEYS.modelIds) ?? '[]')) } catch { /* invalid cache */ }
-  const apiKey = read(KEYS.apiKey)
-  const activeProfileId = read(KEYS.activeProfileId) || 'legacy'
+  // One atomic record binds the active ID to its endpoint and credential.
+  // Legacy single-provider values are used only before the first profile save.
   const profiles: ApiProfile[] = []
   try {
-    const saved: unknown = JSON.parse(read(KEYS.profiles) ?? '[]')
-    if (Array.isArray(saved)) for (const item of saved.slice(0, 100)) {
+    const saved = JSON.parse(read(KEYS.apiProfiles) ?? 'null')
+    if (Array.isArray(saved?.profiles)) for (const item of saved.profiles.slice(0, 100)) {
       if (!item || typeof item.id !== 'string' || !item.id || typeof item.name !== 'string' ||
           profiles.some(p => p.id === item.id)) continue
       try {
@@ -154,12 +149,18 @@ const initialApiState = () => {
           apiKey: typeof item.apiKey === 'string' ? item.apiKey : null, modelIds: validModelIds(item.modelIds) })
       } catch { /* ignore malformed profile */ }
     }
-  } catch { /* preserve the existing active configuration */ }
-  // The existing single-provider keys remain authoritative for the active profile,
-  // including logouts or changes made by the existing login screen.
-  const old = profiles.find(p => p.id === activeProfileId)
-  const active: ApiProfile = { id: activeProfileId, name: old?.name || 'Default API', provider, apiKey, modelIds }
-  return { provider, apiKey, modelIds, activeProfileId, profiles: [...profiles.filter(p => p.id !== activeProfileId), active] }
+    if (profiles.length) {
+      const active = profiles.find(p => p.id === saved.activeProfileId) ?? profiles[0]
+      return { provider: active.provider, apiKey: active.apiKey, modelIds: active.modelIds, activeProfileId: active.id, profiles }
+    }
+  } catch { /* preserve existing single-provider configuration */ }
+  let provider = DEFAULT_PROVIDER
+  let modelIds: string[] = []
+  try { provider = normalizeProvider(JSON.parse(read(KEYS.provider) ?? 'null') ?? DEFAULT_PROVIDER) } catch { /* legacy default */ }
+  try { modelIds = validModelIds(JSON.parse(read(KEYS.modelIds) ?? '[]')) } catch { /* invalid cache */ }
+  const apiKey = read(KEYS.apiKey)
+  const active: ApiProfile = { id: 'legacy', name: 'Default API', provider, apiKey, modelIds }
+  return { provider, apiKey, modelIds, activeProfileId: active.id, profiles: [active] }
 }
 
 export const useSettings = create<Settings>(() => ({
@@ -195,11 +196,9 @@ export const setTtsVoice = (ttsVoice: TtsVoice) => {
 }
 
 export const setApiKey = (apiKey: string | null) => {
-  const changed = apiKey !== useSettings.getState().apiKey
-  if (changed) write(KEYS.modelIds, null)
-  write(KEYS.apiKey, apiKey)
-  useSettings.setState({ apiKey, ...(changed ? { modelIds: [] } : {}) })
-  syncActiveProfile()
+  const active = currentProfileSnapshot()
+  const changed = apiKey !== active.apiKey
+  replaceActiveProfile({ ...active, apiKey, modelIds: changed ? [] : active.modelIds }, false)
 }
 
 export const setThinking = (thinking: boolean) => {
@@ -219,31 +218,18 @@ export const setSiderCollapsed = (siderCollapsed: boolean) => {
 
 /** Clear credentials when switching service origin or protocol. */
 export const setProvider = (value: Provider) => {
+  const active = currentProfileSnapshot()
   const provider = normalizeProvider(value)
-  const previous = useSettings.getState().provider
+  const previous = active.provider
   const changed = provider.mode !== previous.mode || provider.baseUrl !== previous.baseUrl
-  if (changed) {
-    write(KEYS.apiKey, null)
-    write(KEYS.modelIds, null)
-  }
   const resetFeatures = changed || provider.model !== previous.model ||
     reasoningModeFor(provider) !== reasoningModeFor(previous) || searchModeFor(provider) !== searchModeFor(previous)
-  write(KEYS.provider, JSON.stringify(provider))
-  if (resetFeatures) { write(KEYS.search, 'false'); write(KEYS.thinking, 'false') }
-  useSettings.setState({ provider, ...(changed ? { apiKey: null, modelIds: [] } : {}), ...(resetFeatures ? { search: false, thinking: false } : {}) })
-  syncActiveProfile()
+  replaceActiveProfile({ ...active, provider, apiKey: changed ? null : active.apiKey,
+    modelIds: changed ? [] : active.modelIds }, resetFeatures)
 }
 
 export const setModelIds = (modelIds: string[]) => {
-  const ids = [...new Set(modelIds)].slice(0, 10000)
-  write(KEYS.modelIds, JSON.stringify(ids))
-  useSettings.setState({ modelIds: ids })
-  syncActiveProfile()
-}
-
-const storeProfiles = (profiles: ApiProfile[]) => {
-  write(KEYS.profiles, JSON.stringify(profiles))
-  useSettings.setState({ profiles })
+  replaceActiveProfile({ ...currentProfileSnapshot(), modelIds: validModelIds(modelIds) }, false)
 }
 
 const currentProfileSnapshot = (): ApiProfile => {
@@ -252,22 +238,23 @@ const currentProfileSnapshot = (): ApiProfile => {
     provider: state.provider, apiKey: state.apiKey, modelIds: state.modelIds }
 }
 
-const syncActiveProfile = () => {
-  const active = currentProfileSnapshot()
-  storeProfiles(useSettings.getState().profiles.map(p => p.id === active.id ? active : p))
-}
+const replaceActiveProfile = (profile: ApiProfile, resetFeatures: boolean) =>
+  applyApiProfile(profile, useSettings.getState().profiles.map(p => p.id === profile.id ? profile : p), resetFeatures)
 
-const applyApiProfile = (profile: ApiProfile, profiles: ApiProfile[]) => {
-  // Replace endpoint and credential together; never reuse the old key for a new origin.
+const applyApiProfile = (profile: ApiProfile, profiles: ApiProfile[], resetFeatures = true) => {
+  // A failed atomic write must not switch the endpoint or credential in memory.
+  try {
+    localStorage.setItem(KEYS.apiProfiles, JSON.stringify({ profiles, activeProfileId: profile.id }))
+  } catch {
+    throw new Error('Unable to save API profiles / 无法保存 API 档案，请检查本机存储空间')
+  }
+  // Mirror the active profile for backward compatibility. The atomic record is authoritative.
   write(KEYS.provider, JSON.stringify(profile.provider))
   write(KEYS.apiKey, profile.apiKey)
   write(KEYS.modelIds, JSON.stringify(profile.modelIds))
-  write(KEYS.activeProfileId, profile.id)
-  write(KEYS.profiles, JSON.stringify(profiles))
-  write(KEYS.search, 'false')
-  write(KEYS.thinking, 'false')
+  if (resetFeatures) { write(KEYS.search, 'false'); write(KEYS.thinking, 'false') }
   useSettings.setState({ activeProfileId: profile.id, profiles, provider: profile.provider,
-    apiKey: profile.apiKey, modelIds: profile.modelIds, search: false, thinking: false })
+    apiKey: profile.apiKey, modelIds: profile.modelIds, ...(resetFeatures ? { search: false, thinking: false } : {}) })
 }
 
 export const saveApiProfile = (name: string, provider: Provider, apiKey: string, modelIds: string[], createNew: boolean) => {
