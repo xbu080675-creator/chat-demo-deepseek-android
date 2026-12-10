@@ -44,7 +44,7 @@ export function useOpticalStage() {
           },
         })
       } catch { clear() }
-    }).catch(clear)
+    }).catch(() => { if (!disposed) clear() })
     const press = () => renderer?.invalidate(350)
     stage.addEventListener('pointerdown', press, { passive: true })
     stage.addEventListener('pointerup', press, { passive: true })
