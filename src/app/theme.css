@@ -252,18 +252,49 @@ body {
   --dsw-font-xs-13: 13px/20px var(--dsw-font-family);
 }
 
-/* Soft relief, with accessible foreground contrast. */
+/* Lens-inspired optical jelly: independent CSS implementation, no GPU renderer. */
 body {
-  --soft-canvas: #edf1f7; --soft-surface: #f8faff;
-  --soft-raised: 0 7px 20px rgba(45,60,90,.09), 0 2px 5px rgba(45,60,90,.07), inset 0 1px 0 rgba(255,255,255,.9);
-  --soft-pressed: inset 2px 3px 7px rgba(45,60,90,.13), inset -2px -2px 5px rgba(255,255,255,.65);
-  --dsw-alias-bg-base: var(--soft-canvas); --dsw-alias-bg-layer-2: var(--soft-surface); --dsw-alias-bg-layer-3: var(--soft-surface);
-  --dsw-specific-input-major: var(--soft-surface); --dsw-specific-sidebar-fill: var(--soft-canvas); --dsw-specific-bubble: #e0e9fa;
+  --jelly-canvas: #eef3fb;
+  --jelly-environment: radial-gradient(ellipse at 8% 5%, #c6e8fb 0, transparent 47%), radial-gradient(ellipse at 94% 28%, #dce0ff 0, transparent 52%), radial-gradient(ellipse at 12% 96%, #ffe4d9 0, transparent 48%), #f3f6fc;
+  --jelly-solid: #f5f8fe;
+  --jelly-material: linear-gradient(135deg, rgba(255,255,255,.80), rgba(231,241,255,.45) 55%, rgba(255,241,234,.48));
+  --jelly-control: linear-gradient(150deg, rgba(255,255,255,.88), rgba(219,234,253,.65));
+  --jelly-bubble: linear-gradient(145deg, rgba(237,248,255,.94), rgba(199,221,251,.83));
+  --jelly-accent: linear-gradient(155deg, #83c0ff 0%, #4c86ed 45%, #385bd7 100%);
+  --jelly-accent-ink: #2045a6;
+  --jelly-selected: linear-gradient(150deg, #e5f4ff, #c5dbff);
+  --jelly-edge: rgba(95,122,164,.20);
+  --jelly-reflection: inset 0 1px 1px rgba(255,255,255,.94), inset 1px 0 1px rgba(255,255,255,.55), inset 0 -2px 3px rgba(105,151,224,.12), 0 9px 24px -9px rgba(37,74,134,.28);
+  --jelly-pressed: inset 0 2px 7px rgba(71,105,164,.18), inset 0 1px 1px rgba(255,255,255,.50), 0 2px 7px rgba(39,80,150,.10);
+  --jelly-accent-shadow: inset 0 1px 1px rgba(255,255,255,.58), inset 0 -2px 4px rgba(25,62,145,.22), 0 5px 16px rgba(58,115,230,.30);
+  --jelly-spring: cubic-bezier(.18,.90,.25,1.18);
+  --soft-canvas: var(--jelly-canvas); --soft-surface: var(--jelly-solid);
+  --soft-raised: var(--jelly-reflection); --soft-pressed: var(--jelly-pressed);
+  --dsw-alias-bg-base: var(--jelly-canvas);
+  --dsw-alias-bg-layer-2: var(--jelly-solid);
+  --dsw-alias-bg-layer-3: var(--jelly-solid);
+  --dsw-specific-input-major: var(--jelly-solid);
+  --dsw-specific-sidebar-fill: var(--jelly-solid);
+  --dsw-specific-bubble: #d6e6fa;
 }
 body[data-ds-dark-theme] {
-  --soft-canvas: #191b21; --soft-surface: #252832;
-  --soft-raised: 0 7px 20px rgba(0,0,0,.28), 0 2px 5px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.08);
-  --soft-pressed: inset 2px 3px 7px rgba(0,0,0,.35), inset -2px -2px 5px rgba(255,255,255,.04);
-  --dsw-alias-bg-base: var(--soft-canvas); --dsw-alias-bg-layer-2: var(--soft-surface); --dsw-alias-bg-layer-3: var(--soft-surface);
-  --dsw-specific-input-major: var(--soft-surface); --dsw-specific-sidebar-fill: var(--soft-canvas); --dsw-specific-bubble: #303d56;
+  --jelly-canvas: #171d2a;
+  --jelly-environment: radial-gradient(ellipse at 5% 2%, #253c59 0, transparent 46%), radial-gradient(ellipse at 94% 32%, #353450 0, transparent 51%), radial-gradient(ellipse at 15% 98%, #3a2938 0, transparent 45%), #141923;
+  --jelly-solid: #242b39;
+  --jelly-material: linear-gradient(135deg, rgba(55,69,91,.86), rgba(31,40,58,.81) 57%, rgba(52,43,62,.78));
+  --jelly-control: linear-gradient(145deg, rgba(72,88,115,.72), rgba(38,48,67,.90));
+  --jelly-bubble: linear-gradient(145deg, rgba(60,89,137,.94), rgba(40,57,92,.93));
+  --jelly-accent: linear-gradient(155deg, #8dbfff 0%, #547ce3 49%, #3a54be 100%);
+  --jelly-accent-ink: #f4f8ff;
+  --jelly-selected: linear-gradient(145deg, #405c85, #324873);
+  --jelly-edge: rgba(196,217,255,.15);
+  --jelly-reflection: inset 0 1px 1px rgba(217,235,255,.23), inset 1px 0 1px rgba(206,225,255,.09), inset 0 -2px 3px rgba(7,14,29,.40), 0 9px 24px -8px rgba(0,0,0,.48);
+  --jelly-pressed: inset 0 2px 7px rgba(0,0,0,.42), inset 0 1px 1px rgba(206,225,255,.12);
+  --jelly-accent-shadow: inset 0 1px 1px rgba(255,255,255,.42), inset 0 -2px 4px rgba(7,16,60,.36), 0 5px 16px rgba(21,43,110,.45);
+  --dsw-alias-bg-base: var(--jelly-canvas);
+  --dsw-alias-bg-layer-2: var(--jelly-solid);
+  --dsw-alias-bg-layer-3: var(--jelly-solid);
+  --dsw-specific-input-major: var(--jelly-solid);
+  --dsw-specific-sidebar-fill: var(--jelly-solid);
+  --dsw-specific-bubble: #2c4163;
 }
