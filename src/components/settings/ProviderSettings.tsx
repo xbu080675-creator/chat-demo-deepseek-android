@@ -50,7 +50,7 @@ const QuotaCheck = ({ disabled, zh }: { disabled: boolean; zh: boolean }) => {
   const [result, setResult] = useState<{ profile: typeof profile; quota: KeyQuota } | null>(null)
   const [error, setError] = useState('')
   if (!profile || profile.provider.billingAdapter !== 'new-api') return null
-  const quota = result?.profile === profile ? result.quota : undefined
+  const quota = result && result.profile === profile ? result.quota : undefined
   return <>
     <button type="button" disabled={disabled || busy || !profile.apiKey} onClick={async () => {
       setBusy(true); setResult(null); setError('')
