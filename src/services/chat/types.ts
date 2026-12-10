@@ -1,3 +1,4 @@
+import type { TokenPricing } from '../tokenPricing.js'
 import type { TranslationMessage } from '../../i18n/index.js'
 import type { ApiErrorKind } from '../api/client.js'
 import type {
@@ -96,6 +97,8 @@ export type AssistantMessage = MessageBranch & {
   stopDetails?: StopDetails
   /** 最近一次请求的用量，续写后更新 */
   usage?: MessageUsage
+  /** Price snapshot for the latest request only, no credentials or endpoint. */
+  billing?: { profileName: string; protocol: string; pricing?: TokenPricing }
   error?: {
     /** upload：发送前补传附件失败，请求没有发出 */
     kind: ApiErrorKind | 'upload'
