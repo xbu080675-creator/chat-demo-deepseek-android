@@ -267,3 +267,10 @@
   .newChat { transition: transform 260ms var(--jelly-spring), box-shadow 180ms ease; }
   .newChat:active:not(:disabled) { transform: scale(1.02,.94); box-shadow: var(--jelly-pressed); }
 }
+
+.drawer .mobile { background: var(--jelly-sidebar); backdrop-filter: none; border-radius: 0 24px 24px 0; box-shadow: 6px 0 26px rgba(15,23,38,.10); }
+.sectionHeader { background: var(--jelly-sidebar); color: var(--dsw-alias-label-tertiary); font-weight: 500; border: 0; padding-left: 10px; }
+.appName { color: var(--dsw-alias-label-primary); font-size: 18px; font-weight: 600; }
+.newChat { background: var(--jelly-control); box-shadow: var(--jelly-reflection); }
+.mobile .sectionHeader { font-size: 12px; background: var(--jelly-sidebar); }
+.mobile .listWrap { margin-top: 14px; }
