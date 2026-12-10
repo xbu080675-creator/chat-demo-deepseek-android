@@ -507,20 +507,13 @@ async function* playCompleteResponse(response: Response, body: CreateMessageRequ
     id: typeof root.id === 'string' ? root.id : 'buffered',
     model: typeof root.model === 'string' ? root.model : body.model,
   } }
-  // Limit long-reply playback duration and avoid splitting UTF-16 surrogate pairs.
-  const size = Math.max(4, Math.ceil(blocks.reduce((n, b) => n + b.value.length, 0) / 180))
+  // The response is already complete. Commit it without artificial network
+  // delays; the presentation layer owns animation, skip and playback timing.
   for (let index = 0; index < blocks.length; index++) {
+    if (signal.aborted) throw signal.reason
     const block = blocks[index]
-    const chars = Array.from(block.value)
     yield { type: 'content_block_start', index, content_block: block.kind === 'thinking'
-      ? { type: 'thinking', thinking: '', signature: '' } : { type: 'text', text: '' } }
-    for (let i = 0; i < chars.length; i += size) {
-      if (signal.aborted) throw signal.reason
-      const value = chars.slice(i, i + size).join('')
-      yield { type: 'content_block_delta', index, delta: block.kind === 'thinking'
-        ? { type: 'thinking_delta', thinking: value } : { type: 'text_delta', text: value } }
-      if (i + size < chars.length) await new Promise<void>(resolve => setTimeout(resolve, 45))
-    }
+      ? { type: 'thinking', thinking: block.value, signature: '' } : { type: 'text', text: block.value } }
     for (const citation of block.citations) yield { type: 'content_block_delta', index, delta: { type: 'citations_delta', citation } }
     yield { type: 'content_block_stop', index }
   }
