@@ -10,6 +10,13 @@ if minor >= 1000 or patch >= 1000:
 code = major * 1000000 + minor * 1000 + patch
 if not 1 <= code <= 2100000000:
     raise ValueError('Invalid Android versionCode')
+# Shizuku API 13.1.5 declares minSdk 24. Align the generated Capacitor
+# project rather than overriding the library manifest and risking runtime failure.
+variables = root / 'variables.gradle'
+v = variables.read_text()
+v, count = re.subn(r'(minSdkVersion\s*=\s*)(\d+)', lambda m: m.group(1) + str(max(24, int(m.group(2)))), v)
+assert count == 1, 'Expected one Capacitor minSdkVersion declaration'
+variables.write_text(v)
 gradle = root / 'app/build.gradle'
 s = gradle.read_text()
 s, n = re.subn(r'versionCode\s+\d+', 'versionCode '+str(code), s)
