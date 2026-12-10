@@ -151,12 +151,13 @@ export const MobileSider = () => {
     const timer = window.setTimeout(() => setMounted(false), 240)
     return () => window.clearTimeout(timer)
   }, [open])
+  useEffect(() => { if (drawer.current) drawer.current.inert = !open }, [open, mounted])
   useOverlayBack(open, closeMobileSider, 30)
   useSwipeDismiss(drawer, open && mounted, 'left', closeMobileSider)
   if (!mounted && !open) return null
   return <>
     <div className={styles.drawerMask} data-open={open} onClick={closeMobileSider} />
-    <div ref={drawer} className={styles.drawer} data-open={open} inert={!open} aria-hidden={!open}>
+    <div ref={drawer} className={styles.drawer} data-open={open} aria-hidden={!open}>
       <Sider mobile />
     </div>
   </>
