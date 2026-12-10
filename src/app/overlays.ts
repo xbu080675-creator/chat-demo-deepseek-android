@@ -71,7 +71,7 @@ export function useSwipeDismiss<T extends HTMLElement>(
         if (commit) {
           latest.current.close()
           // If a guarded dialog refuses to close, restore it instead of leaving it invisible.
-          restoreTimer = window.setTimeout(reset, 80)
+          restoreTimer = window.setTimeout(() => { restoreTimer = undefined; reset() }, 80)
         } else reset()
       }
       if (a.reduced || typeof el.animate !== 'function') { finish(); return }
