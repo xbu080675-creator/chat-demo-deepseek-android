@@ -8,6 +8,17 @@ import { math } from 'micromark-extension-llm-math'
 import type { Source } from '../chat/view.js'
 
 /** 正文里的 [citation:N]，已换成对应来源 */
+// Preserve the distinction when same-line double-dollar or bracket notation
+// is emitted as an inlineMath AST node by the parser.
+declare module 'mdast' {
+  interface InlineMath {
+    data?: InlineMathData
+  }
+  interface InlineMathData {
+    displayFormula?: boolean
+  }
+}
+
 export interface CitationNode extends MdAstNode {
   type: 'citation'
   source: Source
@@ -64,6 +75,13 @@ export function toMdAst(
       ;(node as Parent).children = node.children.flatMap(simplify) as RootContent[]
     }
     switch (node.type) {
+      case 'inlineMath': {
+        const source = raw(node).trim()
+        if (source.startsWith('$') || source.startsWith('\\[')) {
+          node.data = { ...node.data, displayFormula: true }
+        }
+        return [node]
+      }
       case 'link':
         return disableLink ? node.children : [node]
       case 'delete': {
