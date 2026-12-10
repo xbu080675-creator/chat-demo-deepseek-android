@@ -95,3 +95,16 @@
     box-shadow: 0 0 0 2px var(--dsw-alias-state-error-primary);
   }
 }
+
+@media (pointer: coarse) {
+  .button {
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out), opacity var(--ds-transition-duration) var(--ds-ease-in-out), transform 120ms ease-out;
+  }
+  .button:active:not(:disabled) { transform: scale(0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+  .button:active:not(:disabled) { transform: none; }
+}
