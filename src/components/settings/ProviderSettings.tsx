@@ -1,43 +1,100 @@
 import { useMemo, useState } from 'react'
-import { DEFAULT_PROVIDER, normalizeProvider, setApiKey, setModelIds, setProvider, useSettings, reasoningModeFor, searchModeFor, type ProviderMode, type ReasoningMode, type SearchMode } from '../../services/settings.js'
+import { DEFAULT_PROVIDER, normalizeProvider, saveApiProfile, activateApiProfile, deleteActiveApiProfile, useSettings, reasoningModeFor, searchModeFor, type ProviderMode, type ReasoningMode, type SearchMode } from '../../services/settings.js'
 import { canonicalModelBase, discoverModels, modelDiscoveryError, normalizeApiKey } from '../../services/api/modelDiscovery.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { useUploads } from '../../services/attachments.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
+import { normalizePricing, type TokenPricing } from '../../services/tokenPricing.js'
 import styles from './ProviderSettings.module.css'
 
 export const ProviderSettings = () => {
+  const profiles = useSettings(state => state.profiles)
+  const active = useSettings(state => state.activeProfileId)
+  const zh = useSettings(state => state.locale === 'zh-CN')
+  const streaming = useChatStore(state => Object.keys(state.streaming).length > 0 || state.importingHistory)
+  const uploading = useUploads(state => Object.values(state.tasks).some(task => task.status === 'uploading'))
+  const [adding, setAdding] = useState(false)
+  const [loadingModels, setLoadingModels] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const disabled = streaming || uploading || loadingModels
+  return <section className={styles.section}>
+    <strong>{zh ? '已保存的 API 档案' : 'Saved API profiles'}</strong>
+    <label>{zh ? '当前 API' : 'Current API'}
+      <select disabled={disabled} value={adding ? '' : active} onChange={e => {
+        if (e.target.value === '') { setAdding(true); return }
+        try { stopReadAloud(); activateApiProfile(e.target.value); setAdding(false); setProfileError('') }
+        catch (error) { setProfileError(error instanceof Error ? error.message : String(error)) }
+      }}>
+        {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.provider.model}</option>)}
+        <option value="">{zh ? '+ 新建 API 档案' : '+ New API profile'}</option>
+      </select>
+    </label>
+    <small>{zh ? '切换档案会同时切换地址、密钥、模型和价格。生成或上传期间不可切换。密钥仍仅存储在本机应用数据中，未增加加密保险库。' : 'Switches endpoint, key, model and prices together. Switching is disabled during generation or uploads. Keys remain in local app storage; no new encrypted vault.'}</small>
+    {!adding ? <button type="button" disabled={disabled} onClick={() => {
+      if (window.confirm(zh ? '删除当前 API 档案及保存的密钥？历史聊天不会删除。' : 'Delete this API profile and its saved key? Chat history will remain.')) {
+        try { stopReadAloud(); deleteActiveApiProfile(); setProfileError('') }
+        catch (error) { setProfileError(error instanceof Error ? error.message : String(error)) }
+      }
+    }}>{zh ? '删除当前 API 档案' : 'Delete current API profile'}</button> : <button type="button" disabled={disabled} onClick={() => setAdding(false)}>{zh ? '取消新建' : 'Cancel new profile'}</button>}
+    {profileError ? <small role="alert">{profileError}</small> : null}
+    <ProviderEditor key={active + ':' + adding} adding={adding} onBusy={setLoadingModels} onSaved={() => setAdding(false)} />
+  </section>
+}
+
+type PriceDraft = { currency: string; exchangeRate: string; input: string; output: string; cached: string; cacheWrite: string }
+const emptyPrice = (): PriceDraft => ({ currency: 'CNY', exchangeRate: '1', input: '', output: '', cached: '', cacheWrite: '' })
+const priceDraft = (p: TokenPricing): PriceDraft => ({ currency: p.currency, exchangeRate: String(p.exchangeRate), input: String(p.input), output: String(p.output), cached: p.cached === undefined ? '' : String(p.cached), cacheWrite: p.cacheWrite === undefined ? '' : String(p.cacheWrite) })
+const parsePrice = (d: PriceDraft): TokenPricing | undefined => {
+  if (!d.input.trim() && !d.output.trim() && !d.cached.trim() && !d.cacheWrite.trim()) return undefined
+  if (!d.input.trim() || !d.output.trim() || (d.currency.trim().toUpperCase() !== 'CNY' && !d.exchangeRate.trim())) throw new Error('Enter input, output and exchange rate / 请填写输入、输出单价及汇率')
+  const p = normalizePricing({ currency: d.currency.trim().toUpperCase(), exchangeRate: d.currency.trim().toUpperCase() === 'CNY' ? 1 : Number(d.exchangeRate),
+    input: Number(d.input), output: Number(d.output), cached: d.cached.trim() ? Number(d.cached) : undefined,
+    cacheWrite: d.cacheWrite.trim() ? Number(d.cacheWrite) : undefined })
+  if (!p) throw new Error('Invalid token pricing / Token 价格或汇率不合法')
+  return p
+}
+
+const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: (value: boolean) => void; onSaved: () => void }) => {
   const current = useSettings((state) => state.provider)
   const savedKey = useSettings((state) => state.apiKey)
   const cachedIds = useSettings((state) => state.modelIds)
   const zh = useSettings((state) => state.locale === 'zh-CN')
   const streaming = useChatStore((state) => Object.keys(state.streaming).length > 0 || state.importingHistory)
   const uploading = useUploads((state) => Object.values(state.tasks).some((task) => task.status === 'uploading'))
-  const [mode, setMode] = useState(current.mode)
-  const [base, setBase] = useState(current.baseUrl)
-  const [model, setModel] = useState(current.model)
-  const [reasoningMode, setReasoningMode] = useState(reasoningModeFor(current))
-  const [searchMode, setSearchMode] = useState(searchModeFor(current))
-  const [deliveryMode, setDeliveryMode] = useState<'stream' | 'buffered'>(current.deliveryMode ?? 'stream')
-  const [mathFormatting, setMathFormatting] = useState(current.mathFormatting !== false)
-  const [requestUsage, setRequestUsage] = useState(current.requestUsage === true)
+  const activeName = useSettings(state => state.profiles.find(p => p.id === state.activeProfileId)?.name ?? '')
+  const [name, setName] = useState(adding ? '' : activeName)
+  const [mode, setMode] = useState<ProviderMode>(adding ? 'openai' : current.mode)
+  const [base, setBase] = useState(adding ? 'https://api.openai.com/v1' : current.baseUrl)
+  const [model, setModel] = useState(adding ? '' : current.model)
+  const [reasoningMode, setReasoningMode] = useState<ReasoningMode>(adding ? 'effort' : reasoningModeFor(current))
+  const [searchMode, setSearchMode] = useState<SearchMode>(adding ? 'none' : searchModeFor(current))
+  const [deliveryMode, setDeliveryMode] = useState<'stream' | 'buffered'>(adding ? 'stream' : current.deliveryMode ?? 'stream')
+  const [mathFormatting, setMathFormatting] = useState(adding || current.mathFormatting !== false)
+  const [requestUsage, setRequestUsage] = useState(!adding && current.requestUsage === true)
   const [key, setKey] = useState('')
-  const [ids, setIds] = useState(cachedIds)
+  const [ids, setIds] = useState(adding ? [] : cachedIds)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [loaded, setLoaded] = useState(cachedIds.length > 0)
-  const sameEndpoint = mode === current.mode && base.trim().replace(/\/+$/, '') === current.baseUrl
+  const [loaded, setLoaded] = useState(!adding && cachedIds.length > 0)
+  const sameEndpoint = !adding && mode === current.mode && base.trim().replace(/\/+$/, '') === current.baseUrl
   const disabled = busy || streaming || uploading
   const filtered = useMemo(() => ids.filter(id => id.toLowerCase().includes(query.toLowerCase())), [ids, query])
 
+  const [draftPrices, setDraftPrices] = useState<Record<string, PriceDraft>>(() => adding ? {} :
+    Object.fromEntries(Object.entries(current.prices ?? {}).map(([id, p]) => [id, priceDraft(p)])))
+  const modelId = model.trim()
+  const price = Object.hasOwn(draftPrices, modelId) ? draftPrices[modelId] : emptyPrice()
+  const setPrice = (field: keyof PriceDraft, value: string) => setDraftPrices(prev => ({
+    ...prev, [modelId]: { ...(Object.hasOwn(prev, modelId) ? prev[modelId] : emptyPrice()), [field]: value }
+  }))
   const resetList = () => { setIds([]); setLoaded(false); setQuery(''); setStatus('') }
   const endpoint = () => ({ mode, baseUrl: canonicalModelBase(mode, base) })
   const credential = () => normalizeApiKey(key.trim() || (sameEndpoint ? savedKey ?? '' : ''))
 
   const load = async () => {
     if (disabled) return
-    setBusy(true); setStatus('')
+    setBusy(true); onBusy(true); setStatus('')
     try {
       const result = await discoverModels(endpoint(), credential())
       setIds(result); setLoaded(true); setQuery('')
@@ -46,28 +103,32 @@ export const ProviderSettings = () => {
     } catch (error) {
       setIds([]); setLoaded(false)
       setStatus(modelDiscoveryError(error, zh))
-    } finally { setBusy(false) }
+    } finally { setBusy(false); onBusy(false) }
   }
 
   const save = () => {
     if (disabled) return
     try {
-      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode, deliveryMode, requestUsage, mathFormatting })
+      const prices = Object.fromEntries(Object.entries(draftPrices).flatMap(([id, draft]) => {
+        const p = parsePrice(draft)
+        return p && id.trim() ? [[id, p] as const] : []
+      }))
+      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode, deliveryMode, requestUsage, mathFormatting, prices })
       const apiKey = credential()
       // A manual ID remains usable for endpoints that do not expose /models.
       if (!loaded && !window.confirm(zh ? '尚未成功获取模型列表。确认手动保存此 API 和模型？' : 'The model list has not been loaded. Save this API and model manually?')) return
       stopReadAloud()
-      setProvider(next)
-      setApiKey(apiKey)
-      setModelIds(loaded ? ids : [])
+      saveApiProfile(name, next, apiKey, loaded ? ids : [], adding)
+      onSaved()
       setBase(next.baseUrl); setModel(next.model); setKey('')
       setStatus(zh ? 'API 和模型已保存' : 'API and model saved')
-    } catch (error) { setStatus(modelDiscoveryError(error, zh)) }
+    } catch (error) { setStatus(error instanceof Error ? error.message : modelDiscoveryError(error, zh)) }
   }
 
   return (
     <section className={styles.section}>
-      <strong>{zh ? 'API 服务与模型' : 'API provider and model'}</strong>
+      <strong>{adding ? (zh ? '新建 API' : 'New API') : (zh ? '编辑当前 API' : 'Edit current API')}</strong>
+      <label>{zh ? '档案名称' : 'Profile name'}<input disabled={disabled} value={name} maxLength={80} onChange={e => setName(e.target.value)} placeholder={zh ? '例如：我的中转站' : 'e.g. My relay'} /></label>
       <label>{zh ? '接口协议' : 'API protocol'}
         <select disabled={disabled} value={mode} onChange={e => {
           const value = e.target.value as ProviderMode
@@ -78,14 +139,14 @@ export const ProviderSettings = () => {
           setRequestUsage(false)
           setBase(value === 'deepseek' ? DEFAULT_PROVIDER.baseUrl : value === 'openai' ? 'https://api.openai.com/v1' : 'https://api.anthropic.com/v1')
           setModel(value === 'deepseek' ? DEFAULT_PROVIDER.model : '')
-          setKey(''); resetList()
+          setKey(''); setDraftPrices({}); resetList()
         }}>
           <option value="deepseek">{zh ? 'DeepSeek 官方扩展 API' : 'DeepSeek official extensions'}</option>
           <option value="openai">OpenAI Chat Completions</option>
           <option value="anthropic">Anthropic Messages</option>
         </select>
       </label>
-      {mode !== 'deepseek' ? <label>Base URL<input disabled={disabled} value={base} onChange={e => { setBase(e.target.value); setKey(''); resetList() }} type="url" placeholder="https://example.com/v1" autoComplete="off" /></label> : null}
+      {mode !== 'deepseek' ? <label>Base URL<input disabled={disabled} value={base} onChange={e => { setBase(e.target.value); setKey(''); setDraftPrices({}); resetList() }} type="url" placeholder="https://example.com/v1" autoComplete="off" /></label> : null}
       <label>API Key<input disabled={disabled} type="password" value={key} onChange={e => { setKey(e.target.value); resetList() }} autoComplete="off" spellCheck={false} placeholder={sameEndpoint && savedKey ? (zh ? '已保存，留空使用现有密钥' : 'Saved; leave blank to reuse') : (zh ? '请输入 API Key' : 'Enter API key')} /></label>
       <button type="button" disabled={disabled || (!key.trim() && !(sameEndpoint && savedKey))} onClick={() => void load()}>{busy ? (zh ? '正在获取模型…' : 'Loading models…') : (zh ? '获取模型列表' : 'Load models')}</button>
       {ids.length > 0 ? <>
@@ -99,6 +160,21 @@ export const ProviderSettings = () => {
         {filtered.length > 500 ? <small>{zh ? '仅显示前 500 项，请搜索缩小范围' : 'First 500 shown; search to narrow down'}</small> : null}
       </> : null}
       <label>Model ID<input disabled={disabled} value={model} onChange={e => setModel(e.target.value)} placeholder={zh ? '从列表选择或手动输入' : 'Select or enter manually'} autoComplete="off" /></label>
+      <strong>{zh ? 'Token 费用估算（当前模型）' : 'Token cost estimate (current model)'}</strong>
+      <small>{zh ? '每百万 Token 单价；留空不估算。汇率为 1 单位计费货币兑换人民币金额。各模型独立保存；实际账单以服务商为准。' : 'Prices per million tokens; leave blank to disable. Exchange rate is CNY per billing currency unit. Saved per model; actual bills may differ.'}</small>
+      {modelId ? <>
+        <label>{zh ? '计费货币 (ISO 代码)' : 'Billing currency (ISO code)'}<input disabled={disabled} maxLength={3} value={price.currency} onChange={e => setPrice('currency', e.target.value.toUpperCase())} placeholder="CNY / USD" /></label>
+        <label>{zh ? '汇率（人民币 / 计费货币）' : 'Exchange rate (CNY / currency)'}<input disabled={disabled || price.currency === 'CNY'} type="number" inputMode="decimal" min="0" step="any" value={price.currency === 'CNY' ? '1' : price.exchangeRate} onChange={e => setPrice('exchangeRate', e.target.value)} /></label>
+        {([
+          ['input', zh ? '输入单价 / 百万 Token' : 'Input price / million'],
+          ['output', zh ? '输出单价 / 百万 Token' : 'Output price / million'],
+          ['cached', zh ? '缓存命中单价（选填）' : 'Cached input price (optional)'],
+          ...(mode === 'openai' ? [] : [['cacheWrite', zh ? '缓存写入单价（选填）' : 'Cache write price (optional)']]),
+        ] as [keyof PriceDraft, string][]).map(([field, label]) => <label key={field}>{label}
+          <input disabled={disabled} type="number" inputMode="decimal" min="0" step="any" value={price[field]} onChange={e => setPrice(field, e.target.value)} placeholder={zh ? '未设置' : 'Not set'} />
+        </label>)}
+        <small>{zh ? '不填缓存单价则按普通输入价估算；填写后如果 API 缺少相应 Token 明细，将不显示费用。' : 'Blank cache price uses regular input price. If a cache price is set but corresponding counts are missing, no estimate is shown.'}</small>
+      </> : null}
       {mode !== 'deepseek' ? <>
         <label>{zh ? '回复传输模式' : 'Response delivery'}
           <select disabled={disabled} value={deliveryMode} onChange={e => setDeliveryMode(e.target.value === 'buffered' ? 'buffered' : 'stream')}>

@@ -1,11 +1,12 @@
 import { create } from 'zustand'
+import { normalizePricing, type TokenPricing } from './tokenPricing.js'
 import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
 
 export type ProviderMode = 'deepseek' | 'openai' | 'anthropic'
 export type ReasoningMode = 'none' | 'effort' | 'thinking' | 'budget' | 'adaptive'
 export type SearchMode = 'none' | 'openai-web' | 'anthropic-web'
-export type Provider = { mode: ProviderMode; baseUrl: string; model: string; reasoningMode?: ReasoningMode; searchMode?: SearchMode; deliveryMode?: 'stream' | 'buffered'; requestUsage?: boolean; mathFormatting?: boolean }
+export type Provider = { mode: ProviderMode; baseUrl: string; model: string; reasoningMode?: ReasoningMode; searchMode?: SearchMode; deliveryMode?: 'stream' | 'buffered'; requestUsage?: boolean; mathFormatting?: boolean; prices?: Record<string, TokenPricing> }
 
 export const reasoningModeFor = (provider: Provider): ReasoningMode =>
   provider.mode === 'openai' ? (provider.reasoningMode === 'none' || provider.reasoningMode === 'thinking' ? provider.reasoningMode : 'effort') :
@@ -18,17 +19,27 @@ export const DEFAULT_PROVIDER: Provider = {
   mode: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash',
 }
 
+const normalizePrices = (value: unknown): Record<string, TokenPricing> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const entries: [string, TokenPricing][] = []
+  for (const [model, price] of Object.entries(value).slice(0, 1000)) {
+    const normalized = normalizePricing(price)
+    if (model.trim() && model.length <= 256 && normalized) entries.push([model, normalized])
+  }
+  return Object.fromEntries(entries)
+}
+
 export const normalizeProvider = (provider: Provider): Provider => {
   const model = provider.model.trim()
   if (!model || model.length > 256) throw new Error('Model ID is required')
-  if (provider.mode === 'deepseek') return { ...DEFAULT_PROVIDER, model }
+  if (provider.mode === 'deepseek') return { ...DEFAULT_PROVIDER, model, prices: normalizePrices(provider.prices) }
   if (provider.mode !== 'openai' && provider.mode !== 'anthropic') throw new Error('Unsupported API protocol')
   const url = new URL(provider.baseUrl.trim())
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
     throw new Error('Use an HTTPS base URL without credentials, query or fragment')
   }
   const baseUrl = url.href.replace(/\/+$/, '').replace(/\/(chat\/completions|messages|models)$/, '')
-  return { mode: provider.mode, baseUrl, model, reasoningMode: reasoningModeFor(provider), searchMode: searchModeFor(provider), deliveryMode: provider.deliveryMode === 'buffered' ? 'buffered' : 'stream', requestUsage: provider.mode === 'openai' && provider.requestUsage === true, mathFormatting: provider.mathFormatting !== false }
+  return { mode: provider.mode, baseUrl, model, reasoningMode: reasoningModeFor(provider), searchMode: searchModeFor(provider), deliveryMode: provider.deliveryMode === 'buffered' ? 'buffered' : 'stream', requestUsage: provider.mode === 'openai' && provider.requestUsage === true, mathFormatting: provider.mathFormatting !== false, prices: normalizePrices(provider.prices) }
 }
 
 export type Locale = 'zh-CN' | 'en-US'
@@ -37,7 +48,11 @@ export type Locale = 'zh-CN' | 'en-US'
 export type ThemePreference = 'light' | 'dark' | 'system'
 
 /** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态 */
+export type ApiProfile = { id: string; name: string; provider: Provider; apiKey: string | null; modelIds: string[] }
+
 type Settings = {
+  profiles: ApiProfile[]
+  activeProfileId: string
   apiKey: string | null
   provider: Provider
   modelIds: string[]
@@ -52,6 +67,7 @@ type Settings = {
 
 const KEYS = {
   apiKey: 'chat-demo:api-key',
+  apiProfiles: 'chat-demo:api-profile-state-v1',
   provider: 'chat-demo:provider',
   modelIds: 'chat-demo:model-ids',
   locale: 'chat-demo:locale',
@@ -116,18 +132,39 @@ const initialThemePreference = (): ThemePreference => {
 /** 未保存过时使用服务端默认音色 stella（海星） */
 const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide' : 'stella')
 
+const validModelIds = (value: unknown): string[] => Array.isArray(value)
+  ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256))].slice(0, 10000) : []
+
+const initialApiState = () => {
+  // One atomic record binds the active ID to its endpoint and credential.
+  // Legacy single-provider values are used only before the first profile save.
+  const profiles: ApiProfile[] = []
+  try {
+    const saved = JSON.parse(read(KEYS.apiProfiles) ?? 'null')
+    if (Array.isArray(saved?.profiles)) for (const item of saved.profiles.slice(0, 100)) {
+      if (!item || typeof item.id !== 'string' || !item.id || typeof item.name !== 'string' ||
+          profiles.some(p => p.id === item.id)) continue
+      try {
+        profiles.push({ id: item.id, name: item.name.slice(0, 80), provider: normalizeProvider(item.provider),
+          apiKey: typeof item.apiKey === 'string' ? item.apiKey : null, modelIds: validModelIds(item.modelIds) })
+      } catch { /* ignore malformed profile */ }
+    }
+    if (profiles.length) {
+      const active = profiles.find(p => p.id === saved.activeProfileId) ?? profiles[0]
+      return { provider: active.provider, apiKey: active.apiKey, modelIds: active.modelIds, activeProfileId: active.id, profiles }
+    }
+  } catch { /* preserve existing single-provider configuration */ }
+  let provider = DEFAULT_PROVIDER
+  let modelIds: string[] = []
+  try { provider = normalizeProvider(JSON.parse(read(KEYS.provider) ?? 'null') ?? DEFAULT_PROVIDER) } catch { /* legacy default */ }
+  try { modelIds = validModelIds(JSON.parse(read(KEYS.modelIds) ?? '[]')) } catch { /* invalid cache */ }
+  const apiKey = read(KEYS.apiKey)
+  const active: ApiProfile = { id: 'legacy', name: 'Default API', provider, apiKey, modelIds }
+  return { provider, apiKey, modelIds, activeProfileId: active.id, profiles: [active] }
+}
+
 export const useSettings = create<Settings>(() => ({
-  apiKey: read(KEYS.apiKey),
-  provider: (() => {
-    try { return normalizeProvider(JSON.parse(read(KEYS.provider) ?? 'null') ?? DEFAULT_PROVIDER) }
-    catch { return DEFAULT_PROVIDER }
-  })(),
-  modelIds: (() => {
-    try {
-      const value: unknown = JSON.parse(read(KEYS.modelIds) ?? '[]')
-      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256) : []
-    } catch { return [] }
-  })(),
+  ...initialApiState(),
   locale: initialLocale(),
   location: initialLocation(),
   themePreference: initialThemePreference(),
@@ -159,10 +196,9 @@ export const setTtsVoice = (ttsVoice: TtsVoice) => {
 }
 
 export const setApiKey = (apiKey: string | null) => {
-  const changed = apiKey !== useSettings.getState().apiKey
-  if (changed) write(KEYS.modelIds, null)
-  write(KEYS.apiKey, apiKey)
-  useSettings.setState({ apiKey, ...(changed ? { modelIds: [] } : {}) })
+  const active = currentProfileSnapshot()
+  const changed = apiKey !== active.apiKey
+  replaceActiveProfile({ ...active, apiKey, modelIds: changed ? [] : active.modelIds }, false)
 }
 
 export const setThinking = (thinking: boolean) => {
@@ -182,22 +218,71 @@ export const setSiderCollapsed = (siderCollapsed: boolean) => {
 
 /** Clear credentials when switching service origin or protocol. */
 export const setProvider = (value: Provider) => {
+  const active = currentProfileSnapshot()
   const provider = normalizeProvider(value)
-  const previous = useSettings.getState().provider
+  const previous = active.provider
   const changed = provider.mode !== previous.mode || provider.baseUrl !== previous.baseUrl
-  if (changed) {
-    write(KEYS.apiKey, null)
-    write(KEYS.modelIds, null)
-  }
   const resetFeatures = changed || provider.model !== previous.model ||
     reasoningModeFor(provider) !== reasoningModeFor(previous) || searchModeFor(provider) !== searchModeFor(previous)
-  write(KEYS.provider, JSON.stringify(provider))
-  if (resetFeatures) { write(KEYS.search, 'false'); write(KEYS.thinking, 'false') }
-  useSettings.setState({ provider, ...(changed ? { apiKey: null, modelIds: [] } : {}), ...(resetFeatures ? { search: false, thinking: false } : {}) })
+  replaceActiveProfile({ ...active, provider, apiKey: changed ? null : active.apiKey,
+    modelIds: changed ? [] : active.modelIds }, resetFeatures)
 }
 
 export const setModelIds = (modelIds: string[]) => {
-  const ids = [...new Set(modelIds)].slice(0, 10000)
-  write(KEYS.modelIds, JSON.stringify(ids))
-  useSettings.setState({ modelIds: ids })
+  replaceActiveProfile({ ...currentProfileSnapshot(), modelIds: validModelIds(modelIds) }, false)
+}
+
+const currentProfileSnapshot = (): ApiProfile => {
+  const state = useSettings.getState()
+  return { id: state.activeProfileId, name: state.profiles.find(p => p.id === state.activeProfileId)?.name || 'Default API',
+    provider: state.provider, apiKey: state.apiKey, modelIds: state.modelIds }
+}
+
+const replaceActiveProfile = (profile: ApiProfile, resetFeatures: boolean) =>
+  applyApiProfile(profile, useSettings.getState().profiles.map(p => p.id === profile.id ? profile : p), resetFeatures)
+
+const applyApiProfile = (profile: ApiProfile, profiles: ApiProfile[], resetFeatures = true) => {
+  // A failed atomic write must not switch the endpoint or credential in memory.
+  try {
+    localStorage.setItem(KEYS.apiProfiles, JSON.stringify({ profiles, activeProfileId: profile.id }))
+  } catch {
+    throw new Error('Unable to save API profiles / 无法保存 API 档案，请检查本机存储空间')
+  }
+  // Mirror the active profile for backward compatibility. The atomic record is authoritative.
+  write(KEYS.provider, JSON.stringify(profile.provider))
+  write(KEYS.apiKey, profile.apiKey)
+  write(KEYS.modelIds, JSON.stringify(profile.modelIds))
+  if (resetFeatures) { write(KEYS.search, 'false'); write(KEYS.thinking, 'false') }
+  useSettings.setState({ activeProfileId: profile.id, profiles, provider: profile.provider,
+    apiKey: profile.apiKey, modelIds: profile.modelIds, ...(resetFeatures ? { search: false, thinking: false } : {}) })
+}
+
+export const saveApiProfile = (name: string, provider: Provider, apiKey: string, modelIds: string[], createNew: boolean) => {
+  const state = useSettings.getState()
+  const active = currentProfileSnapshot()
+  const saved = state.profiles.map(p => p.id === active.id ? active : p)
+  if (createNew && saved.length >= 100) throw new Error('API profile limit (100)')
+  const profile: ApiProfile = { id: createNew ? crypto.randomUUID() : active.id,
+    name: name.trim().slice(0, 80) || provider.model, provider: normalizeProvider(provider),
+    apiKey, modelIds: validModelIds(modelIds) }
+  applyApiProfile(profile, [...saved.filter(p => p.id !== profile.id), profile])
+}
+
+export const activateApiProfile = (id: string) => {
+  const state = useSettings.getState()
+  if (id === state.activeProfileId) return
+  const active = currentProfileSnapshot()
+  const profiles = state.profiles.map(p => p.id === active.id ? active : p)
+  const target = profiles.find(p => p.id === id)
+  if (target) applyApiProfile(target, profiles)
+}
+
+export const deleteActiveApiProfile = () => {
+  const state = useSettings.getState()
+  const remaining = state.profiles.filter(p => p.id !== state.activeProfileId)
+  if (remaining.length) applyApiProfile(remaining[0], remaining)
+  else {
+    const empty: ApiProfile = { id: crypto.randomUUID(), name: 'Default API', provider: DEFAULT_PROVIDER, apiKey: null, modelIds: [] }
+    applyApiProfile(empty, [empty])
+  }
 }

@@ -1,3 +1,4 @@
+import { estimateTokenCost } from '../../services/tokenPricing.js'
 import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
@@ -287,6 +288,8 @@ const TokenUsageDialog = ({ message, zh, onClose }: {
   message: AssistantMessageType; zh: boolean; onClose: () => void
 }) => {
   const counts = message.usage?.reportedTokens
+  const cost = estimateTokenCost(counts, message.billing?.pricing, message.billing?.protocol ?? '')
+  const money = (n: number) => n === 0 ? '0.00' : n < 0.000001 ? n.toExponential(3) : n.toLocaleString(zh ? 'zh-CN' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
   const format = (value: unknown) =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
       ? new Intl.NumberFormat(zh ? 'zh-CN' : 'en-US').format(value) : '—'
@@ -306,6 +309,15 @@ const TokenUsageDialog = ({ message, zh, onClose }: {
         <span>{zh ? '总用量' : 'Total usage'}</span>
         <strong>{format(counts?.total)} <small>tokens</small></strong>
       </div>
+      {message.billing?.profileName ? <div className={styles.usageModel}>{message.billing.profileName}</div> : null}
+      <div className={styles.usageTotal}>
+        <span>{zh ? '本次请求预估费用' : 'Estimated request cost'}</span>
+        <strong>{cost ? '¥' + money(cost.cny) : '—'}</strong>
+      </div>
+      {cost && cost.currency !== 'CNY' ? <div className={styles.usageModel}>{money(cost.base)} {cost.currency} × {message.billing?.pricing?.exchangeRate}</div> : null}
+      <p className={styles.usageFootnote}>{cost
+        ? (zh ? '按请求时保存的单价与汇率估算，未设置缓存价按普通输入价计算。仅最近一次请求，不含额外工具费用；非实际账单。' : 'Estimated using request-time rates. Unspecified cache prices use regular input price. Latest request only; excludes extra tool fees. Not an invoice.')
+        : (zh ? '未保存本次请求价格，或 API 未返回足够的用量明细。可在 API 档案中设置新请求的价格。' : 'No request-time pricing or insufficient reported usage. Set prices in API profiles for future requests.')}</p>
       <dl className={styles.usageRows}>
         {rows.map(([label, value]) => (
           <div key={label} className={styles.usageRow}>
