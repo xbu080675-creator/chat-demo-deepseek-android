@@ -70,7 +70,7 @@ public class GenerationForegroundService extends Service {
     open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-    boolean zh = getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
+    boolean zh = (Build.VERSION.SDK_INT >= 24 ? getResources().getConfiguration().getLocales().get(0) : getResources().getConfiguration().locale).getLanguage().equals("zh");
     return builder.setSmallIcon(R.drawable.chat_demo_icon)
       .setContentTitle(zh ? "AI 正在接收回复" : "AI response in progress")
       .setContentText(zh ? "正在接收的任务：" + count + " · 点击返回" : count + " active request(s) · Tap to return")
@@ -99,7 +99,7 @@ public class GenerationForegroundService extends Service {
       if (count == 0) {
         stopping = true;
         releaseWake();
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        removeForeground();
         stopSelf();
         return;
       }
@@ -117,6 +117,11 @@ public class GenerationForegroundService extends Service {
     }
   }
 
+  private void removeForeground() {
+    if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
+    else stopForeground(true);
+  }
+
   private void releaseWake() {
     if (wake != null && wake.isHeld()) wake.release();
     wake = null;
@@ -126,7 +131,7 @@ public class GenerationForegroundService extends Service {
     cancelActive();
     stopping = true;
     releaseWake();
-    stopForeground(STOP_FOREGROUND_REMOVE);
+    removeForeground();
     stopSelf();
   }
 
