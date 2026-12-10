@@ -136,6 +136,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       {answer && !waitingForPlayback ? (
         <Markdown
           className="ds-assistant-message-main-content"
+          article
           content={answer.markdown}
           loading={streaming}
           finishImmediately={finishImmediately}
@@ -157,6 +158,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       {notice?.presentation === 'response' ? (
         <Markdown
           className="ds-assistant-message-main-content"
+          article
           content={notice.text}
           loading={false}
           cacheKey={`${message.id}-template`}
