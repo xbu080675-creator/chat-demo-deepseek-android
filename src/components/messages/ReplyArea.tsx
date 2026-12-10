@@ -1,11 +1,10 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
   IconChevronDownOutline14,
-  IconChevronRightOutline14,
   IconCheckedOutline14,
   IconCloseFill14,
   IconLinkOutline16,
@@ -66,6 +65,18 @@ export const ReplyArea = memo(function ReplyArea({
 }) {
   useTranslate()
   const [open, setOpen] = useState(true)
+  const stepsId = useId()
+  const hasSteps = view.steps.length > 0
+  const expanded = open || !(message.thinking ?? view.steps.some((step) => step.type === 'thinking'))
+  const [keepSteps, setKeepSteps] = useState(true)
+  useEffect(() => {
+    if (expanded) {
+      setKeepSteps(true)
+      return
+    }
+    const timer = setTimeout(() => setKeepSteps(false), 200)
+    return () => clearTimeout(timer)
+  }, [expanded])
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
@@ -78,17 +89,28 @@ export const ReplyArea = memo(function ReplyArea({
   return (
     <div className={styles.area}>
       {title ? (
-        <div className={styles.title} onClick={() => setOpen((value) => !value)}>
+        <button
+          type="button"
+          className={styles.title}
+          disabled={!hasSteps}
+          aria-expanded={hasSteps ? open : undefined}
+          aria-controls={hasSteps ? stepsId : undefined}
+          onClick={() => setOpen((value) => !value)}
+        >
           <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
             <IconThinkOutline16 />
           </span>
           <span className={clsx(styles.titleText, titleActive && styles.shimmer)}>{title}</span>
-          {open ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
-        </div>
+          {hasSteps ? (
+            <span className={clsx(styles.chevron, !open && styles.chevronClosed)}>
+              <IconChevronDownOutline14 />
+            </span>
+          ) : null}
+        </button>
       ) : null}
-      {open || !title ? (
+      <div id={stepsId} className={clsx(styles.stepsPanel, expanded && styles.stepsPanelOpen)} aria-hidden={!expanded}>
         <div className={styles.steps}>
-          {view.steps.map((step, index) => (
+          {(expanded || keepSteps) && view.steps.map((step, index) => (
             <StepItem
               key={stepKey(step, index)}
               step={step}
@@ -99,7 +121,7 @@ export const ReplyArea = memo(function ReplyArea({
             />
           ))}
         </div>
-      ) : null}
+      </div>
     </div>
   )
 })
