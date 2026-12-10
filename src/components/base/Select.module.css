@@ -111,3 +111,5 @@
 @supports (backdrop-filter: blur(10px)) { .menu { background: var(--jelly-material); backdrop-filter: blur(14px) saturate(1.2); } }
 .option { border-radius: 14px; }
 @media (prefers-reduced-motion: no-preference) { .trigger { transition: transform 260ms var(--jelly-spring); } .trigger:active:not(:disabled) { transform: scale(1.02,.94); } }
+
+.menu { background: var(--jelly-sheet); backdrop-filter: none; }
