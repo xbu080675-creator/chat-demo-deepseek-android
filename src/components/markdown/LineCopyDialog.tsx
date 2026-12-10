@@ -5,6 +5,7 @@ import { useSettings } from '../../services/settings.js'
 import { showToast } from '../base/toastState.js'
 import { copyText } from '../../utils/clipboard.js'
 import { selectSourceLines, sourceLines } from '../../services/markdown/outputSelection.js'
+import { SelectableCodeLines } from './SelectableCodeLines.js'
 import styles from './OutputViewer.module.css'
 
 export const copyOutput = async (value: string) => {
@@ -16,30 +17,38 @@ export const LineCopyDialog = ({ code, language, initialLine, onClose }: {
   code: string; language: string; initialLine?: number; onClose: () => void
 }) => {
   const zh = useSettings(state => state.locale === 'zh-CN')
-  const [spec, setSpec] = useState(initialLine === undefined ? '' : String(initialLine))
   const count = useMemo(() => sourceLines(code).length, [code])
-  const selected = useMemo(() => selectSourceLines(code, spec), [code, spec])
+  const [selected, setSelected] = useState<Set<number>>(() =>
+    new Set(initialLine !== undefined && initialLine >= 1 && initialLine <= count ? [initialLine] : []))
+  const [preview, setPreview] = useState(false)
+  const text = useMemo(() => selected.size === count ? code : selected.size
+    ? selectSourceLines(code, [...selected].join(',')) : null, [code, selected, count])
+  const toggle = (line: number) => setSelected(previous => {
+    const next = new Set(previous)
+    if (next.has(line)) next.delete(line)
+    else next.add(line)
+    return next
+  })
   return (
     <Modal title={zh ? '代码 · 选行复制' : 'Code · Copy lines'} closable onClose={onClose}
       className={styles.fullscreen} mainClassName={styles.main}
-      footer={<Button size="s" disabled={selected === null} onClick={() => {
-        if (selected !== null) void copyOutput(selected)
-      }}>{zh ? '复制所选代码' : 'Copy selected code'}</Button>}>
-      <div className={styles.meta}>{language} · {count} {zh ? '行' : 'lines'}</div>
-      <label className={styles.field}>
-        {zh ? '源代码行号（留空为全部）' : 'Source line numbers (blank = all)'}
-        <input value={spec} onChange={e => setSpec(e.target.value)} placeholder="1,3-5,8" aria-invalid={selected === null} />
-      </label>
-      {selected === null ? <p className={styles.error}>{zh ? '请输入有效行号，例如 1,3-5，不得超出代码行数。' : 'Enter valid lines, e.g. 1,3-5, within the code length.'}</p> : null}
-      <div className={styles.codeLines}>
-        {sourceLines(code).map((line, i) => (
-          <div className={styles.codeLine} key={i}>
-            <span className={styles.gutter}>{i + 1}</span><span>{line || ' '}</span>
-          </div>
-        ))}
+      footer={<div className={styles.selectionFooter}>
+        <span role="status" className={styles.meta}>{zh ? '已选择 ' + selected.size + ' / ' + count + ' 行' : selected.size + ' / ' + count + ' lines selected'}</span>
+        <Button size="m" disabled={text === null} onClick={() => { if (text !== null) void copyOutput(text) }}>
+          {zh ? '复制所选代码' : 'Copy selected code'}
+        </Button>
+      </div>}>
+      <div className={styles.lineSelectionHeader}>
+        <span className={styles.meta}>{language} · {count} {zh ? '行' : 'lines'}</span>
+        <Button size="s" variant="outlined" onClick={() => setSelected(new Set(
+          selected.size === count ? [] : Array.from({ length: count }, (_, i) => i + 1)
+        ))}>{selected.size === count ? (zh ? '取消全选' : 'Clear all') : (zh ? '全选' : 'Select all')}</Button>
       </div>
-      <div className={styles.meta}>{zh ? '复制内容预览（不含行号）' : 'Copy preview (no line numbers)'}</div>
-      <pre className={styles.raw}>{selected ?? ''}</pre>
+      <p className={styles.meta}>{zh ? '点击任意代码行选择或取消，可不连续多选；长代码左右滑动。' : 'Tap any source line to select or deselect. Non-contiguous selection and horizontal scrolling are supported.'}</p>
+      <SelectableCodeLines code={code} language={language} selected={selected} onToggle={toggle} zh={zh} />
+      <button type="button" className={styles.previewToggle} aria-expanded={preview} disabled={!selected.size}
+        onClick={() => setPreview(value => !value)}>{zh ? (preview ? '收起复制预览' : '展开复制预览') : (preview ? 'Hide copy preview' : 'Show copy preview')}</button>
+      {preview && selected.size ? <pre className={styles.raw}>{text ?? ''}</pre> : null}
     </Modal>
   )
 }
