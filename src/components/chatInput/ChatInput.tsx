@@ -9,6 +9,7 @@ import {
 } from '../base/icons.js'
 import { setSearch, setThinking, useSettings, reasoningModeFor, searchModeFor } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
+import { useOpticalStage } from '../../app/useOpticalStage.js'
 import { useEditState } from '../messages/editState.js'
 import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
 import {
@@ -62,6 +63,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
+  const { stageRef, canvasRef } = useOpticalStage()
 
   useLayoutEffect(() => {
     const toggles = togglesRef.current
@@ -209,12 +211,14 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           {`${text}\n`}
         </div>
       </div>
-      <div className={styles.functionRow}>
+      <div ref={stageRef} className={styles.functionRow + ' lens-stage'}>
+        <canvas ref={canvasRef} className="lens-canvas" hidden aria-hidden="true" />
         {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
         <div ref={togglesRef} className={styles.toggles}>
           <Tooltip content={t('deactivatedThinkTooltip')}>
             <button
               type="button"
+              data-glass="small"
               className={clsx(styles.toggle, canThink && thinking && styles.selected)}
               aria-label={t('thinkingSwitch')}
               aria-pressed={canThink && thinking}
@@ -232,6 +236,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           <Tooltip content={t('deactivatedSearchTooltip')}>
             <button
               type="button"
+              data-glass="small"
               className={clsx(styles.toggle, canSearch && search && styles.selected)}
               aria-label={t('search')}
               aria-pressed={canSearch && search}
