@@ -113,3 +113,7 @@
 
 .bubble { box-shadow: var(--soft-raised); }
 .editor { border-radius: 22px; box-shadow: var(--soft-raised); }
+
+
+.bubble { border-radius: 25px 25px 9px 25px; background: var(--jelly-bubble); border: 1px solid var(--jelly-edge); box-shadow: var(--jelly-reflection); }
+.editor { border-radius: 28px; background: var(--jelly-solid); box-shadow: var(--jelly-reflection); }
