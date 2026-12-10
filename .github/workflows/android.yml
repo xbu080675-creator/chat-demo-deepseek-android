@@ -3,14 +3,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
     inputs:
-          - name: Retain corresponding PRoot and talloc sources and runtime provenance
-        if: github.ref == 'refs/heads/integration/harness-android'
-        uses: actions/upload-artifact@v4
-        with:
-          name: runtime-source-and-provenance
-          path: runtime-source/
-          if-no-files-found: error
-  publish:
+      publish:
         description: 'Publish signed stable GitHub Release'
         type: boolean
         default: false
@@ -46,9 +39,11 @@ jobs:
       - name: Build Android asset and test archive audit fixtures
         run: |
           python3 android-wrapper/harness/audit-runtime-archive.py --self-test
+          python3 android-wrapper/harness/test-pack-android-runtime.py
           mkdir -p "$RUNNER_TEMP/harness-bundle"
           python3 android-wrapper/harness/pack-android-runtime.py "$RUNNER_TEMP/harness-candidate/arm64-linux-rootfs.tar.gz" "$RUNNER_TEMP/harness-bundle/rootfs.zip"
           cp "$RUNNER_TEMP/harness-candidate/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS} "$RUNNER_TEMP/harness-bundle/"
+          (cd "$RUNNER_TEMP/harness-bundle" && sha256sum rootfs.zip > ROOTFS-SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: full-arm64-guest
@@ -169,15 +164,24 @@ jobs:
         run: |
           app="$RUNNER_TEMP/chat-demo-android/android/app"
           mkdir -p "$app/src/main/assets/harness" "$app/src/main/jniLibs/arm64-v8a" "$GITHUB_WORKSPACE/runtime-source"
+          (cd "$RUNNER_TEMP/harness-bundle" && sha256sum -c ROOTFS-SHA256SUMS)
           cp "$RUNNER_TEMP/harness-bundle/rootfs.zip" "$app/src/main/assets/harness/"
           cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot.so" "$app/src/main/jniLibs/arm64-v8a/libproot.so"
           cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot-loader.so" "$app/src/main/jniLibs/arm64-v8a/libproot-loader.so"
           cp "$RUNNER_TEMP/proot/"*-source-*.tar.gz "$GITHUB_WORKSPACE/runtime-source/"
           cp -r android-wrapper/harness/vendor/proot-build "$GITHUB_WORKSPACE/runtime-source/"
-          cp "$RUNNER_TEMP/harness-bundle/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS} "$GITHUB_WORKSPACE/runtime-source/"
+          cp "$RUNNER_TEMP/harness-bundle/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS,ROOTFS-SHA256SUMS} "$GITHUB_WORKSPACE/runtime-source/"
           cp android-wrapper/harness/RUNTIME.md "$GITHUB_WORKSPACE/runtime-source/"
           cp android-wrapper/harness/vendor/proot-build/LICENSE "$app/src/main/assets/harness/PROOT-BUILD-LICENSE.txt"
           printf '\\nandroid { packagingOptions { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ["**/libproot*.so"] } } }\\n' >> "$app/build.gradle"
+      - name: Retain corresponding PRoot and talloc sources and runtime provenance
+        if: github.ref == 'refs/heads/integration/harness-android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-source-and-provenance
+          path: runtime-source/
+          if-no-files-found: error
+
       - name: Detect fixed signing configuration
         id: signing
         env:
