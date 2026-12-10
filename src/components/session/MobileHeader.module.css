@@ -22,3 +22,8 @@
 .title { display: flex; flex-direction: column; align-items: center; justify-content: center; background: transparent; border: 0; padding: 3px; gap: 1px; cursor: pointer; }
 .title span, .title small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .title small { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+
+
+.header { padding: 5px 10px; }
+.header > button { border: 1px solid var(--jelly-edge); background: var(--jelly-control); box-shadow: var(--jelly-reflection); }
+.title { border-radius: 22px; margin-inline: 9px; }
