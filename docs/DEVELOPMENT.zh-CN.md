@@ -101,3 +101,9 @@ P2：MCP、Skills、插件、文档/图片适配、角色卡/世界书、记忆�
 
 ## 11. 接续规则
 另开会话时先读取本文件、android-wrapper/README.md、harness/RUNTIME.md、upstream.json、当前分支 HEAD 与 CI。先验证已知阻塞，不重做已实现模块；文档与代码并行但分别提交，避免文档提交触发不必要的构建。每次反馈明确已提交、CI 状态、实际产物、真机未验证项。不要从实验分支直接发布、清空用户数据、换签名或开放高权限以图方便。
+
+
+## 12. v0.0.30 整包移植执行记录（覆盖前文同模块旧状态）
+用户明确采用 DSH Go 式整包移植、先搭完整底层再逐项调试；不重写上游 Agent。此版提交完整 ARM64 Ubuntu/Node/pnpm/DSH CLI + SDK 的 APK 打包链、固定版本 Android PRoot/Loader 构建、私有安装器、启动和真实 SDK 双协议本地自测、阶段/实际字节进度及取消入口。上游 DSH 版本不变（0.2.3-alpha.4），PRoot 构建脚本来自独立 MIT 项目 sorsama/dsh-mobile-runtime，固定提交 e5112e158954aea64ee542823bff1876f34abbd3；非 AGPL DSH Go 实现。对应 PRoot/talloc 源码与许可、依赖清单存 Actions artifact，发布前需另做完整许可证及供应链审查。
+ 
+新增/修改入口：android-wrapper/harness/pack-android-runtime.py、test-pack-android-runtime.py、vendor/proot-build/、ChatDemoHarnessPlugin.java、src/services/harness/platform.ts、src/components/settings/HarnessSettings.tsx、.github/workflows/android.yml。签名和包名保持不变，main 不动。先看 Build Android APK 的 runtime、android 两个 job，再下载同一构建的签名 APK 和对应源码/来源记录。版本号 0.0.30。首次进入设置 > 数据管理 > Harness，按“安装并启动完整 Harness 自测”，观察校验/安装/启动/双协议自测结果。若失败记录阶段、错误分类及 Android 版本，不清空聊天数据。真机未验证前不得称引擎可用；本版尚无真实用户 API Agent 模式、完整工具/插件 UI、独立强隔离、持久任务和自动启动加载动画，不能将上游包已包含这些模块等同于已接入。详见 RUNTIME.md。
