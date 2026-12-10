@@ -4,9 +4,6 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-    concurrency:
-      group: android-stable-publish
-      cancel-in-progress: false
         description: 'Publish signed stable GitHub Release'
         type: boolean
         default: false
@@ -157,6 +154,9 @@ jobs:
           if-no-files-found: error
 
   publish:
+    concurrency:
+      group: android-stable-publish
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && needs.android.result == 'success' && needs.android.outputs.signed == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: android
     runs-on: ubuntu-latest
