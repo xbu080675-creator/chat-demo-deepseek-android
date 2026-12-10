@@ -115,9 +115,9 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" != 'refs/heads/main' ]]; then
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo 'Integration compile only; do not install or publish'
+          if [[ "$GITHUB_REF" != 'refs/heads/main' && "$GITHUB_REF" != 'refs/heads/integration/harness-android' ]]; then
+            echo 'Fixed signing restricted to main and the trusted integration branch'
+            exit 1
           elif [[ -n "$ANDROID_SIGNING_BUNDLE" ]]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
@@ -131,12 +131,8 @@ jobs:
           cd "$RUNNER_TEMP/chat-demo-android/android"
           chmod +x gradlew
           mkdir -p "$GITHUB_WORKSPACE/apk-output"
-          if [[ "$SIGNED" == 'true' ]]; then
-            ./gradlew --no-daemon assembleRelease
-          else
-            ./gradlew --no-daemon assembleRelease
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "$GITHUB_WORKSPACE/apk-output/chat-demo-android-v$APP_VERSION-unsigned-integration.apk"
-          fi
+          [[ "$SIGNED" == 'true' ]]
+          ./gradlew --no-daemon assembleRelease
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
           APP_VERSION: ${{ steps.version.outputs.version }}
