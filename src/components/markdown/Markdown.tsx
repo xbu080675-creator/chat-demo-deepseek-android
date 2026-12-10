@@ -11,33 +11,41 @@ import './highlight.css'
  * 渲染链路：节流 → 解析 AST → 渲染。
  * 传入 sources 时把正文里的 [citation:N] 渲染为角标。
  */
-export const Markdown = memo(function Markdown({
-  content,
-  loading,
-  cacheKey,
-  className,
-  disableLink,
-  sources,
-}: {
+type MarkdownProps = {
   content: string
   loading: boolean
   cacheKey: string
   className?: string
   disableLink: boolean
   sources?: Source[]
-}) {
+  finishImmediately?: boolean
+}
+
+export const Markdown = memo(function Markdown(props: MarkdownProps) {
+  return <MarkdownContent key={props.cacheKey} {...props} />
+})
+
+const MarkdownContent = memo(function MarkdownContent({
+  content,
+  loading,
+  cacheKey,
+  className,
+  disableLink,
+  sources,
+  finishImmediately = false,
+}: MarkdownProps) {
   const scrollToBottom = useScrollToBottom()
-  const throttledMarkdown = useThrottleMarkdownRender(content, loading)
+  const visibleMarkdown = useThrottleMarkdownRender(content, loading, finishImmediately)
   const ast = useMemo(
-    () => (throttledMarkdown ? toMdAst(throttledMarkdown, { sources, disableLink }) : null),
-    [throttledMarkdown, sources, disableLink]
+    () => (visibleMarkdown ? toMdAst(visibleMarkdown, { sources, disableLink }) : null),
+    [visibleMarkdown, sources, disableLink]
   )
   return ast ? (
     <MarkdownAstRenderer
       key={cacheKey}
       className={className}
       ast={ast}
-      loading={loading}
+      loading={loading || visibleMarkdown !== content}
       onUpdate={scrollToBottom}
     />
   ) : null
