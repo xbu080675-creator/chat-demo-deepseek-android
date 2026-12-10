@@ -45,3 +45,7 @@
     background-color: var(--dsw-alias-interactive-bg-hover-danger);
   }
 }
+
+.menu { box-shadow: var(--soft-raised); overscroll-behavior: contain; }
+@media (prefers-reduced-motion: no-preference) { .menu { animation: menuSoftIn 150ms ease-out; } }
+@keyframes menuSoftIn { from { opacity: 0; } to { opacity: 1; } }
