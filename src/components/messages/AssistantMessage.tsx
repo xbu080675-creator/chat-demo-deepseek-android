@@ -1,7 +1,7 @@
 import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
@@ -16,7 +16,7 @@ import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
-import { ReplyArea } from './ReplyArea.js'
+import { ReplyArea, getStepPlaybackText } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
 import {
   BranchSwitcher,
@@ -53,6 +53,35 @@ export const AssistantMessage = memo(function AssistantMessage({
   // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
   const refused = message.stopReason === 'refusal'
   const answer = refused ? null : view.answer
+  // The network can receive the final answer while a reasoning Markdown
+  // component still has buffered characters to reveal. Gate presentation only.
+  const live = useRef({ id: message.id, seen: streaming })
+  if (live.current.id !== message.id) live.current = { id: message.id, seen: streaming }
+  else if (streaming) live.current.seen = true
+  const [stepPlayback, setStepPlayback] = useState<{
+    id: string; open: boolean; skip: boolean; done: Record<string, string>
+  }>(() => ({ id: message.id, open: true, skip: false, done: {} }))
+  const currentPlayback = stepPlayback.id === message.id ? stepPlayback : { id: message.id, open: true, skip: false, done: {} as Record<string, string> }
+  const onStepComplete = useCallback((key: string, text: string) => {
+    setStepPlayback(previous => {
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, done: {} as Record<string, string> }
+      return state.done[key] === text ? state : { ...state, done: { ...state.done, [key]: text } }
+    })
+  }, [message.id])
+  const onOpenChange = useCallback((open: boolean) => {
+    setStepPlayback(previous => {
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, done: {} as Record<string, string> }
+      return { ...state, open, skip: state.skip || !open }
+    })
+  }, [message.id])
+  const finishImmediately = message.status === 'stopped' || message.status === 'error'
+  const animateReply = live.current.seen && !finishImmediately
+  const waitingForPlayback = !!answer && animateReply && !currentPlayback.skip &&
+    view.steps.some(step => {
+      if (step.type !== 'thinking' && step.type !== 'text') return false
+      const text = getStepPlaybackText(step)
+      return !!text && currentPlayback.done[step.key] !== text
+    })
   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
     .filter(Boolean)
     .join('\n\n')
@@ -68,14 +97,21 @@ export const AssistantMessage = memo(function AssistantMessage({
           view={view}
           streaming={streaming}
           hasResponse={!!responseText}
+          open={currentPlayback.open}
+          onOpenChange={onOpenChange}
+          animateOnMount={animateReply && !currentPlayback.skip}
+          finishStepPlayback={finishImmediately || currentPlayback.skip}
+          waitingForPlayback={waitingForPlayback}
+          onStepComplete={onStepComplete}
         />
       )}
-      {answer ? (
+      {answer && !waitingForPlayback ? (
         <Markdown
           className="ds-assistant-message-main-content"
           content={answer.markdown}
           loading={streaming}
-          finishImmediately={message.status === 'stopped' || message.status === 'error'}
+          finishImmediately={finishImmediately}
+          animateOnMount={animateReply}
           cacheKey={message.id}
           disableLink={false}
           sources={view.sources}
@@ -143,7 +179,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
-      {streaming ? null : (
+      {streaming || waitingForPlayback ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
