@@ -26,7 +26,16 @@ top = doc.getroot()
 a = '{'+ns+'}'
 if not any(x.get(a+'name') == 'android.permission.RECORD_AUDIO' for x in top.findall('uses-permission')):
     top.insert(0, ET.Element('uses-permission', {a+'name':'android.permission.RECORD_AUDIO'}))
+for permission in ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_DATA_SYNC', 'android.permission.WAKE_LOCK', 'android.permission.POST_NOTIFICATIONS']:
+    if not any(x.get(a+'name') == permission for x in top.findall('uses-permission')):
+        top.insert(0, ET.Element('uses-permission', {a+'name':permission}))
 app = top.find('application')
+ET.SubElement(app, 'service', {
+    a+'name':'.GenerationForegroundService',
+    a+'exported':'false',
+    a+'foregroundServiceType':'dataSync',
+    a+'stopWithTask':'false',
+})
 app.set(a+'allowBackup', 'false')
 app.set(a+'icon', '@drawable/chat_demo_icon')
 app.set(a+'roundIcon', '@drawable/chat_demo_icon')
@@ -110,3 +119,5 @@ public class ChatDemoBarsPlugin extends Plugin {
 (java / 'ChatDemoModelsPlugin.java').write_text((Path(__file__).parent / 'ChatDemoModelsPlugin.java').read_text())
 
 (java / 'ChatDemoChatPlugin.java').write_text((Path(__file__).parent / 'ChatDemoChatPlugin.java').read_text())
+
+(java / 'GenerationForegroundService.java').write_text((Path(__file__).parent / 'GenerationForegroundService.java').read_text())
