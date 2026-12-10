@@ -38,3 +38,17 @@ export function shouldRelease(distance: number, extent: number, velocity: number
   const threshold = Math.min(128, Math.max(48, extent * .24))
   return distance >= threshold || (distance >= 24 && velocity >= .65)
 }
+
+/** A held finger owns the position even after crossing the original rest point. */
+export function heldDistance(distance: number): number {
+  if (!Number.isFinite(distance)) return 0
+  return distance < 0 ? -Math.min(14, -distance * .18) : distance
+}
+export function heldPose(raw: number, extent: number, direction: Direction, reduced = false) {
+  const distance = heldDistance(raw)
+  if (distance >= 0) return dragPose(distance, extent, direction, reduced)
+  const shift = direction === 'up' || direction === 'left' ? -distance : distance
+  const vertical = direction === 'up' || direction === 'down'
+  return { transform: vertical ? 'translate3d(0,' + shift + 'px,0) scale(1,1)' :
+    'translate3d(' + shift + 'px,0,0) scale(1,1)', opacity: 1, scrim: 1 }
+}
