@@ -15,11 +15,11 @@ export const revealPrefix = (text: string, offset: number, count: number): strin
   return text.slice(0, end)
 }
 
-export const useThrottleMarkdownRender = (content: string, enable: boolean, finishImmediately = false, animateOnMount = false) => {
+export const useThrottleMarkdownRender = (content: string, enable: boolean, finishImmediately = false, animateOnMount = false, playbackWindowMs = FINISH_WINDOW) => {
   const [output, setOutput] = useState(() => enable || animateOnMount ? '' : content)
   const shown = useRef(output)
-  const latest = useRef({ content, enable, finishImmediately })
-  latest.current = { content, enable, finishImmediately }
+  const latest = useRef({ content, enable, finishImmediately, playbackWindowMs })
+  latest.current = { content, enable, finishImmediately, playbackWindowMs }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const wasLive = useRef(enable || animateOnMount)
   const finishBy = useRef(0)
@@ -48,7 +48,7 @@ export const useThrottleMarkdownRender = (content: string, enable: boolean, fini
       wasLive.current = true
       finishBy.current = 0
     } else if (wasLive.current && !finishBy.current) {
-      finishBy.current = performance.now() + FINISH_WINDOW
+      finishBy.current = performance.now() + playbackWindowMs
     }
     const bypass = () => document.visibilityState === 'hidden' ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -72,7 +72,7 @@ export const useThrottleMarkdownRender = (content: string, enable: boolean, fini
         // Usually one character per tick; accelerate a burst or a large
         // backlog instead of letting playback fall seconds behind the model.
         const interval = Math.min(120, Math.max(BASE_INTERVAL, renderCost.current * 2.5))
-        const budget = target.enable ? 800 : Math.max(interval, finishBy.current - now)
+        const budget = target.enable ? Math.max(800, target.playbackWindowMs) : Math.max(interval, finishBy.current - now)
         const count = Math.max(1, Math.ceil(remaining * interval / budget))
         paint(revealPrefix(target.content, shown.current.length, count))
       }
@@ -84,7 +84,7 @@ export const useThrottleMarkdownRender = (content: string, enable: boolean, fini
       }
     }
     if (timer.current === null) tick()
-  }, [content, enable, finishImmediately])
+  }, [content, enable, finishImmediately, playbackWindowMs])
 
   useEffect(() => () => {
     if (timer.current !== null) clearTimeout(timer.current)
