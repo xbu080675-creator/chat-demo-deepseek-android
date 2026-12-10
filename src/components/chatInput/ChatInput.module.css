@@ -355,3 +355,9 @@
   .toggle, .sendButton { transition: transform 260ms var(--jelly-spring), box-shadow 150ms ease, opacity 150ms ease; }
   .toggle:active:not(:disabled), .sendButton:active:not(.disabled) { transform: scale(1.03,.92); box-shadow: var(--jelly-pressed); }
 }
+
+.wrapper { border-radius: 24px; background: var(--jelly-solid); border: 1px solid var(--jelly-edge); box-shadow: 0 3px 12px rgba(42,55,78,.07); backdrop-filter: none; }
+.functionRow { border-radius: 0 0 23px 23px; }
+.toggle { box-shadow: none; border-color: var(--jelly-edge); }
+.toggle.selected { box-shadow: none; }
+.sendButton { box-shadow: var(--jelly-accent-shadow); }
