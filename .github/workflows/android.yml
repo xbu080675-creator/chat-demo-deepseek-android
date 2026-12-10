@@ -13,6 +13,11 @@ on:
       - '.github/workflows/android.yml'
       - 'src/**'
       - 'android-wrapper/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tsconfig.json'
+      - 'rspack.config.ts'
 
 permissions:
   contents: read
@@ -51,6 +56,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm type
+          pnpm test
           pnpm build
           test -f dist/index.html
           test -f dist/LICENSE
