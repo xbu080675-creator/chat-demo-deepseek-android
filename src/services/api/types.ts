@@ -188,7 +188,21 @@ export type StopReason = 'end_turn' | 'max_tokens' | 'tool_use' | 'refusal'
 
 export type StopDetails = { type: 'refusal'; category: null; explanation: null }
 
+/** Token counts actually reported by the provider, or derived from known counts.
+ * Missing values stay undefined; reasoning and cached tokens are subsets, not extra totals.
+ */
+export type ReportedTokens = {
+  input?: number
+  output?: number
+  total?: number
+  cached?: number
+  uncached?: number
+  cacheWrite?: number
+  reasoning?: number
+}
+
 export type MessageUsage = {
+  reportedTokens?: ReportedTokens
   /** 未命中缓存的输入 Token */
   input_tokens: number
   cache_creation_input_tokens: number
