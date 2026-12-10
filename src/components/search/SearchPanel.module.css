@@ -70,3 +70,7 @@
   @media (prefers-reduced-motion: no-preference) { .panel { animation: searchSoftIn 230ms cubic-bezier(.2,.8,.2,1); } }
 }
 @keyframes searchSoftIn { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+
+.panel { background: var(--jelly-solid); box-shadow: var(--jelly-reflection); }
+@supports (backdrop-filter: blur(10px)) { .panel { background: var(--jelly-material); backdrop-filter: blur(14px) saturate(1.15); } }
