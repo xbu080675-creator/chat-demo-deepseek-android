@@ -1,3 +1,4 @@
+import { safeRequestId } from '../billingAdapter.js'
 import { useSettings, reasoningModeFor, searchModeFor } from '../settings.js'
 import { nativeChatRequest, type NativeFailure } from './nativeChat.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
@@ -277,7 +278,7 @@ export async function* streamMessage(
     if (!event) {
       continue
     }
-    yield generic && event.type === 'message_start' ? { ...event, deliveryMode: 'stream' } : event
+    yield generic && event.type === 'message_start' ? { ...event, deliveryMode: 'stream', gatewayRequestId: safeRequestId(response.headers.get('X-Oneapi-Request-Id') ?? response.headers.get('X-New-Api-Request-Id')) } : event
     if (event.type === 'message_stop') {
       return
     }
@@ -443,7 +444,7 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     }
     if (!started) {
       started = true
-      yield { type: 'message_start', deliveryMode: 'stream', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
+      yield { type: 'message_start', deliveryMode: 'stream', gatewayRequestId: safeRequestId(response.headers.get('X-Oneapi-Request-Id') ?? response.headers.get('X-New-Api-Request-Id')), message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
     }
     if (chunk.usage) usage = normalizeOpenAIUsage(chunk.usage) ?? usage
     const choice = chunk.choices?.[0]
@@ -542,7 +543,7 @@ async function* playCompleteResponse(response: Response, body: CreateMessageRequ
     stop === 'tool_calls' || stop === 'tool_use' || stop === 'pause_turn' ? 'tool_use' : 'end_turn'
   if (!blocks.length && reason === 'end_turn') throw new ApiError('protocol', 'Complete response contains no supported text')
   const usage = anthropic ? normalizeUsage(root.usage) : normalizeOpenAIUsage(root.usage)
-  yield { type: 'message_start', deliveryMode: 'buffered', message: {
+  yield { type: 'message_start', deliveryMode: 'buffered', gatewayRequestId: safeRequestId(response.headers.get('X-Oneapi-Request-Id') ?? response.headers.get('X-New-Api-Request-Id')), message: {
     id: typeof root.id === 'string' ? root.id : 'buffered',
     model: typeof root.model === 'string' ? root.model : body.model,
   } }

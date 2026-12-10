@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { BillingAdapter } from './billingAdapter.js'
 import { normalizePricing, type TokenPricing } from './tokenPricing.js'
 import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
@@ -6,7 +7,7 @@ import { normalizeLocation, type UserLocation } from './location.js'
 export type ProviderMode = 'deepseek' | 'openai' | 'anthropic'
 export type ReasoningMode = 'none' | 'effort' | 'thinking' | 'budget' | 'adaptive'
 export type SearchMode = 'none' | 'openai-web' | 'anthropic-web'
-export type Provider = { mode: ProviderMode; baseUrl: string; model: string; reasoningMode?: ReasoningMode; searchMode?: SearchMode; deliveryMode?: 'stream' | 'buffered'; requestUsage?: boolean; mathFormatting?: boolean; prices?: Record<string, TokenPricing> }
+export type Provider = { mode: ProviderMode; baseUrl: string; model: string; reasoningMode?: ReasoningMode; searchMode?: SearchMode; deliveryMode?: 'stream' | 'buffered'; requestUsage?: boolean; mathFormatting?: boolean; prices?: Record<string, TokenPricing>; billingAdapter?: BillingAdapter }
 
 export const reasoningModeFor = (provider: Provider): ReasoningMode =>
   provider.mode === 'openai' ? (provider.reasoningMode === 'none' || provider.reasoningMode === 'thinking' ? provider.reasoningMode : 'effort') :
@@ -39,7 +40,7 @@ export const normalizeProvider = (provider: Provider): Provider => {
     throw new Error('Use an HTTPS base URL without credentials, query or fragment')
   }
   const baseUrl = url.href.replace(/\/+$/, '').replace(/\/(chat\/completions|messages|models)$/, '')
-  return { mode: provider.mode, baseUrl, model, reasoningMode: reasoningModeFor(provider), searchMode: searchModeFor(provider), deliveryMode: provider.deliveryMode === 'buffered' ? 'buffered' : 'stream', requestUsage: provider.mode === 'openai' && provider.requestUsage === true, mathFormatting: provider.mathFormatting !== false, prices: normalizePrices(provider.prices) }
+  return { mode: provider.mode, baseUrl, model, reasoningMode: reasoningModeFor(provider), searchMode: searchModeFor(provider), deliveryMode: provider.deliveryMode === 'buffered' ? 'buffered' : 'stream', requestUsage: provider.mode === 'openai' && provider.requestUsage === true, mathFormatting: provider.mathFormatting !== false, prices: normalizePrices(provider.prices), billingAdapter: provider.billingAdapter === 'new-api' ? 'new-api' : provider.billingAdapter === 'openrouter' && url.origin === 'https://openrouter.ai' ? 'openrouter' : 'none' }
 }
 
 export type Locale = 'zh-CN' | 'en-US'

@@ -1,3 +1,6 @@
+import { queryRequestBill, billingError } from '../../services/api/billing.js'
+import type { BillingRecord } from '../../services/billingAdapter.js'
+import { billingOrigin } from '../../services/billingAdapter.js'
 import { estimateTokenCost } from '../../services/tokenPricing.js'
 import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
@@ -288,6 +291,15 @@ const TokenUsageDialog = ({ message, zh, onClose }: {
   message: AssistantMessageType; zh: boolean; onClose: () => void
 }) => {
   const counts = message.usage?.reportedTokens
+  const reference = message.billing?.reference
+  const profile = useSettings(state => state.profiles.find(p => p.id === reference?.profileId))
+  const [bill, setBill] = useState<BillingRecord | null>(null)
+  const [billError, setBillError] = useState('')
+  const [billBusy, setBillBusy] = useState(false)
+  const adapter = profile?.provider.billingAdapter
+  const sameOrigin = !!(reference && profile && billingOrigin(profile.provider.baseUrl) === reference.origin)
+  const hasId = adapter === 'new-api' ? !!reference?.requestId : adapter === 'openrouter' ? !!reference?.generationId : false
+  const canQuery = sameOrigin && hasId && !!profile?.apiKey
   const cost = estimateTokenCost(counts, message.billing?.pricing, message.billing?.protocol ?? '')
   const money = (n: number) => n === 0 ? '0.00' : n < 0.000001 ? n.toExponential(3) : n.toLocaleString(zh ? 'zh-CN' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
   const format = (value: unknown) =>
@@ -318,6 +330,67 @@ const TokenUsageDialog = ({ message, zh, onClose }: {
       <p className={styles.usageFootnote}>{cost
         ? (zh ? '按请求时保存的单价与汇率估算，未设置缓存价按普通输入价计算。仅最近一次请求，不含额外工具费用；非实际账单。' : 'Estimated using request-time rates. Unspecified cache prices use regular input price. Latest request only; excludes extra tool fees. Not an invoice.')
         : (zh ? '未保存本次请求价格，或 API 未返回足够的用量明细。可在 API 档案中设置新请求的价格。' : 'No request-time pricing or insufficient reported usage. Set prices in API profiles for future requests.')}</p>
+      <div className={styles.usageTotal}>
+        <span>{zh ? '服务商账单（只读核对）' : 'Provider bill (read-only lookup)'}</span>
+        <strong>{bill?.usd !== undefined ? '
+        {rows.map(([label, value]) => (
+          <div key={label} className={styles.usageRow}>
+            <dt>{label}</dt>
+            <dd>{format(value)}{format(value) !== '—' ? <small> tokens</small> : null}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className={styles.usageFootnote}>
+        {zh ? '统计来自本轮 API 响应。— 表示未提供或无法确定，不代表 0。缓存与推理明细不重复计入总量。' :
+          'From the API response. — means unavailable or unknown, not zero. Cache and reasoning details are not added twice.'}
+      </p>
+      {!counts ? <p className={styles.usageFootnote}>{zh
+        ? (message.usage ? '此历史记录没有可核实的分项统计。' : '服务端未返回可用的 Token 统计。')
+        : (message.usage ? 'This older record has no verified token breakdown.' : 'The provider returned no usable token counts.')}</p> : null}
+      {message.status !== 'done' ? <p className={styles.usageFootnote}>{zh ? '请求未正常完成，用量可能不完整。' : 'Request did not finish normally; usage may be incomplete.'}</p> : null}
+    </Modal>
+  )
+}
+
+/** Elapsed waiting time, not an estimate of model completion. */
+const WaitingStatus = ({ startedAt, buffered, zh }: { startedAt: number; buffered: boolean; zh: boolean }) => {
+  const elapsed = () => Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+  const [seconds, setSeconds] = useState(elapsed)
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))), 1000)
+    return () => clearInterval(timer)
+  }, [startedAt])
+  return <span>{zh
+    ? (buffered ? '兼容模式 · 等待服务端返回完整回复（非实时流式）' : '等待服务端返回内容') + ' · 已等待 ' + seconds + ' 秒'
+    : (buffered ? 'Compatibility · Waiting for complete response (not live)' : 'Waiting for server response') + ' · ' + seconds + 's elapsed'}</span>
+}
+ + money(bill.usd) : '—'}</strong>
+      </div>
+      {bill ? <dl className={styles.usageRows}>
+        {([
+          [zh ? '账单输入 Token' : 'Billed input tokens', bill.input],
+          [zh ? '账单输出 Token' : 'Billed output tokens', bill.output],
+          [zh ? '账单缓存 Token' : 'Billed cached tokens', bill.cached],
+          [zh ? '账单推理 Token' : 'Billed reasoning tokens', bill.reasoning],
+          [zh ? '服务商原始额度点数' : 'Raw quota units', bill.quota],
+        ] as const).map(([label, value]) => <div key={label} className={styles.usageRow}><dt>{label}</dt><dd>{format(value)}</dd></div>)}
+      </dl> : null}
+      {bill ? <p className={styles.usageFootnote}>{bill.source === 'new-api'
+        ? (zh ? '已按原请求 ID 匹配消费记录。美元额度按站点当前 quota_per_unit 折算，非充值实付。未提供的字段仍显示 —。' : 'Matched by original request ID. USD quota equivalent uses the site’s current quota_per_unit, not cash paid.')
+        : (zh ? '已按 OpenRouter 生成 ID 查询。金额取服务商返回的 total_cost。' : 'Matched OpenRouter generation ID; amount is provider total_cost.')}</p> : null}
+      {bill?.usd !== undefined && message.billing?.pricing?.currency === 'USD' ? <p className={styles.usageFootnote}>{zh ? '按请求时设置的美元兑换率折算' : 'Converted using request-time USD rate'}: ¥{money(bill.usd * message.billing.pricing.exchangeRate)}</p> : null}
+      {reference?.requestId || reference?.generationId ? <p className={styles.usageFootnote}>{zh ? '请求标识：' : 'Request ID: '}{reference.requestId ?? reference.generationId}</p> : null}
+      <Button variant="outlined" size="m" disabled={!canQuery || billBusy} onClick={async () => {
+        if (!canQuery || !profile || !reference || billBusy) return
+        setBillBusy(true); setBillError(''); setBill(null)
+        try { setBill(await queryRequestBill(profile, reference)) }
+        catch (e) { setBillError(billingError(e, zh)) }
+        finally { setBillBusy(false) }
+      }}>{billBusy ? (zh ? '正在核对…' : 'Checking…') : (zh ? '查询本次服务商账单' : 'Look up provider bill')}</Button>
+      {!canQuery ? <p className={styles.usageFootnote}>{!reference || !reference.requestId && !reference.generationId
+        ? (zh ? '历史回复或服务商未提供可用请求 ID，无法核对。' : 'No usable request ID for this reply.')
+        : (zh ? '请在原 API 档案启用对应账单适配器，保留原地址及可用密钥。' : 'Enable the matching adapter in the original API profile with the same origin and valid key.')}</p> : null}
+      {billError ? <p className={styles.usageFootnote} role="status">{billError}</p> : null}
       <dl className={styles.usageRows}>
         {rows.map(([label, value]) => (
           <div key={label} className={styles.usageRow}>

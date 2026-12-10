@@ -11,6 +11,7 @@ import {
   uploadAttachment,
   useUploads,
 } from '../attachments.js'
+import { billingOrigin } from '../billingAdapter.js'
 import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import * as db from './db.js'
@@ -1042,6 +1043,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           profileName: settings.profiles.find(p => p.id === settings.activeProfileId)?.name ?? '',
           protocol: settings.provider.mode,
           pricing: pricing ? { ...pricing } : undefined,
+          reference: settings.provider.mode === 'deepseek' ? undefined : { profileId: settings.activeProfileId, origin: billingOrigin(settings.provider.baseUrl) },
         } }
         updateReply(sessionId, reply)
         persist(sessionId)

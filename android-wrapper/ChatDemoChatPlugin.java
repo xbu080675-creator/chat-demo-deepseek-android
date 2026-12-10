@@ -175,6 +175,8 @@ public class ChatDemoChatPlugin extends Plugin {
           if (responseBody == null) throw new IOException();
           JSObject result = new JSObject();
           result.put("contentType", response.header("Content-Type", ""));
+          String requestId = response.header("X-Oneapi-Request-Id", response.header("X-New-Api-Request-Id", ""));
+          if (requestId.matches("[A-Za-z0-9._:-]{1,256}")) result.put("gatewayRequestId", requestId);
           opened = true;
           call.resolve(result);
           InputStream input = responseBody.byteStream();

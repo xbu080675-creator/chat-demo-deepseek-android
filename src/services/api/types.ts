@@ -230,6 +230,7 @@ export type MessageStreamEvent =
       /** id 为不带 msg_ 前缀的 UUID，等于响应头 x-ds-request-id */
       message: { id: string; model: string; usage?: MessageUsage }
       deliveryMode?: 'buffered' | 'stream'
+      gatewayRequestId?: string
     }
   | { type: 'content_block_start'; index: number; content_block: OutputBlockStart }
   | { type: 'content_block_delta'; index: number; delta: ContentBlockDelta }
