@@ -33,6 +33,7 @@ import { Select } from '../base/Select.js'
 import { showToast } from '../base/toastState.js'
 import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
 import { ProviderSettings } from './ProviderSettings.js'
+import { HarnessSettings } from './HarnessSettings.js'
 import { UpdateSettings } from './UpdateSettings.js'
 import styles from './Settings.module.css'
 
@@ -108,6 +109,7 @@ const SettingsContent = ({
           ) : (
             <>
               <ProviderSettings />
+              <HarnessSettings />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
               <SettingCell
