@@ -341,3 +341,6 @@
   .right > button:first-child:not(.sendButton) { order: 2; }
   .sendButton { order: 3; margin-left: 2px; }
 }
+
+.wrapper { border-radius: 26px; box-shadow: var(--soft-raised); }
+.wrapper:focus-within { border-color: var(--dsw-alias-brand-primary); }
