@@ -15,13 +15,13 @@ export const revealPrefix = (text: string, offset: number, count: number): strin
   return text.slice(0, end)
 }
 
-export const useThrottleMarkdownRender = (content: string, enable: boolean, finishImmediately = false) => {
-  const [output, setOutput] = useState(() => enable ? '' : content)
+export const useThrottleMarkdownRender = (content: string, enable: boolean, finishImmediately = false, animateOnMount = false) => {
+  const [output, setOutput] = useState(() => enable || animateOnMount ? '' : content)
   const shown = useRef(output)
   const latest = useRef({ content, enable, finishImmediately })
   latest.current = { content, enable, finishImmediately }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const wasLive = useRef(enable)
+  const wasLive = useRef(enable || animateOnMount)
   const finishBy = useRef(0)
   const renderStarted = useRef<number | null>(null)
   const renderCost = useRef(0)
@@ -92,5 +92,5 @@ export const useThrottleMarkdownRender = (content: string, enable: boolean, fini
   }, [])
 
   // Historical messages, interruption and stop render immediately.
-  return !enable && (!wasLive.current || finishImmediately) ? content : output
+  return finishImmediately || (!enable && !wasLive.current) ? content : output
 }
