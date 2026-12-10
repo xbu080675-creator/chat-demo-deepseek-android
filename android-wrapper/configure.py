@@ -81,6 +81,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ChatDemoModelsPlugin.class);
     registerPlugin(ChatDemoChatPlugin.class);
     registerPlugin(ChatDemoBillingPlugin.class);
+    registerPlugin(ChatDemoHarnessPlugin.class);
     super.onCreate(savedInstanceState);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
     boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -146,3 +147,5 @@ public class ChatDemoBarsPlugin extends Plugin {
 (java / 'GenerationForegroundService.java').write_text((Path(__file__).parent / 'GenerationForegroundService.java').read_text())
 
 (java / 'ChatDemoBillingPlugin.java').write_text((Path(__file__).parent / 'ChatDemoBillingPlugin.java').read_text())
+
+(java / 'ChatDemoHarnessPlugin.java').write_text((Path(__file__).parent / 'ChatDemoHarnessPlugin.java').read_text())
