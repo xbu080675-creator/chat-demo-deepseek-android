@@ -84,3 +84,8 @@
     font-size: 16px;
   }
 }
+
+.item.active { background: var(--jelly-selected); color: var(--jelly-accent-ink); }
+@media (max-width: 767px) {
+  .item { height: 44px; font-size: 14px; border-radius: 13px; }
+}
