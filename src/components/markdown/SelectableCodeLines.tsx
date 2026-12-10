@@ -48,6 +48,7 @@ export const SelectableCodeLines = ({ code, language, selected, onToggle, zh }: 
   return (
     <div className="md-code-block">
       <div className={styles.selectableLines} role="group" aria-label={zh ? '点击代码行以选择' : 'Tap source lines to select'}>
+        <div className={styles.selectableGrid}>
         {lines.map((fragments, index) => {
           const line = index + 1
           const checked = selected.has(line)
@@ -64,6 +65,7 @@ export const SelectableCodeLines = ({ code, language, selected, onToggle, zh }: 
             ) : '\u00a0'}</span>
           </button>
         })}
+        </div>
       </div>
     </div>
   )
