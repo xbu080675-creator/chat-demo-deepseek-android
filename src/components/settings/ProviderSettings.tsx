@@ -15,13 +15,15 @@ export const ProviderSettings = () => {
   const uploading = useUploads(state => Object.values(state.tasks).some(task => task.status === 'uploading'))
   const [adding, setAdding] = useState(false)
   const [loadingModels, setLoadingModels] = useState(false)
+  const [profileError, setProfileError] = useState('')
   const disabled = streaming || uploading || loadingModels
   return <section className={styles.section}>
     <strong>{zh ? '已保存的 API 档案' : 'Saved API profiles'}</strong>
     <label>{zh ? '当前 API' : 'Current API'}
       <select disabled={disabled} value={adding ? '' : active} onChange={e => {
         if (e.target.value === '') { setAdding(true); return }
-        stopReadAloud(); activateApiProfile(e.target.value); setAdding(false)
+        try { stopReadAloud(); activateApiProfile(e.target.value); setAdding(false); setProfileError('') }
+        catch (error) { setProfileError(error instanceof Error ? error.message : String(error)) }
       }}>
         {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.provider.model}</option>)}
         <option value="">{zh ? '+ 新建 API 档案' : '+ New API profile'}</option>
@@ -30,9 +32,11 @@ export const ProviderSettings = () => {
     <small>{zh ? '切换档案会同时切换地址、密钥、模型和价格。生成或上传期间不可切换。密钥仍仅存储在本机应用数据中，未增加加密保险库。' : 'Switches endpoint, key, model and prices together. Switching is disabled during generation or uploads. Keys remain in local app storage; no new encrypted vault.'}</small>
     {!adding ? <button type="button" disabled={disabled} onClick={() => {
       if (window.confirm(zh ? '删除当前 API 档案及保存的密钥？历史聊天不会删除。' : 'Delete this API profile and its saved key? Chat history will remain.')) {
-        stopReadAloud(); deleteActiveApiProfile()
+        try { stopReadAloud(); deleteActiveApiProfile(); setProfileError('') }
+        catch (error) { setProfileError(error instanceof Error ? error.message : String(error)) }
       }
     }}>{zh ? '删除当前 API 档案' : 'Delete current API profile'}</button> : <button type="button" disabled={disabled} onClick={() => setAdding(false)}>{zh ? '取消新建' : 'Cancel new profile'}</button>}
+    {profileError ? <small role="alert">{profileError}</small> : null}
     <ProviderEditor key={active + ':' + adding} adding={adding} onBusy={setLoadingModels} onSaved={() => setAdding(false)} />
   </section>
 }
@@ -42,7 +46,7 @@ const emptyPrice = (): PriceDraft => ({ currency: 'CNY', exchangeRate: '1', inpu
 const priceDraft = (p: TokenPricing): PriceDraft => ({ currency: p.currency, exchangeRate: String(p.exchangeRate), input: String(p.input), output: String(p.output), cached: p.cached === undefined ? '' : String(p.cached), cacheWrite: p.cacheWrite === undefined ? '' : String(p.cacheWrite) })
 const parsePrice = (d: PriceDraft): TokenPricing | undefined => {
   if (!d.input.trim() && !d.output.trim() && !d.cached.trim() && !d.cacheWrite.trim()) return undefined
-  if (!d.input.trim() || !d.output.trim() || !d.exchangeRate.trim()) throw new Error('Enter input, output and exchange rate / 请填写输入、输出单价及汇率')
+  if (!d.input.trim() || !d.output.trim() || (d.currency.trim().toUpperCase() !== 'CNY' && !d.exchangeRate.trim())) throw new Error('Enter input, output and exchange rate / 请填写输入、输出单价及汇率')
   const p = normalizePricing({ currency: d.currency.trim().toUpperCase(), exchangeRate: d.currency.trim().toUpperCase() === 'CNY' ? 1 : Number(d.exchangeRate),
     input: Number(d.input), output: Number(d.output), cached: d.cached.trim() ? Number(d.cached) : undefined,
     cacheWrite: d.cacheWrite.trim() ? Number(d.cacheWrite) : undefined })
@@ -118,7 +122,7 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
       onSaved()
       setBase(next.baseUrl); setModel(next.model); setKey('')
       setStatus(zh ? 'API 和模型已保存' : 'API and model saved')
-    } catch (error) { setStatus(modelDiscoveryError(error, zh)) }
+    } catch (error) { setStatus(error instanceof Error ? error.message : modelDiscoveryError(error, zh)) }
   }
 
   return (
