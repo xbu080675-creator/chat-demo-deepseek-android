@@ -726,6 +726,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
     status: 'pending',
     stopReason: undefined,
     stopDetails: undefined,
+    usage: undefined,
     error: undefined,
   }
   updateReply(sessionId, reply)
