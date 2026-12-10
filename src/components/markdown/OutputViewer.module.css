@@ -38,3 +38,7 @@
 .lineText { display: block; flex: 1; padding: 6px 12px; white-space: pre; tab-size: 4; word-break: normal; overflow-wrap: normal; }
 .previewToggle { align-self: flex-start; border: none; background: transparent; color: var(--dsw-alias-brand-text); font: inherit; padding: 8px 0; cursor: pointer; }
 .previewToggle:disabled { opacity: .45; cursor: default; }
+
+.selectableLines { min-width: 0; max-width: 100%; }
+.selectableGrid { display: grid; width: max-content; min-width: 100%; }
+.selectableGrid .selectableLine { width: 100%; }
