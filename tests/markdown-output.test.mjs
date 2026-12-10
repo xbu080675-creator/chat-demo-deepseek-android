@@ -34,3 +34,29 @@ test('fenced code preserves math-like text, blank lines, and indentation', () =>
   assert.equal(ast.children[0].type, 'code')
   assert.equal(ast.children[0].value, code)
 })
+
+test('TeX parentheses and brackets preserve formula values', () => {
+  const input = String.raw`Euler: \(e^{i\pi}+1=0\).
+
+\[
+\zeta(s)=\sum_{n=1}^{\infty}\frac{1}{n^s}
+\]`
+  const nodes = formulas(parse(input))
+  assert.equal(nodes.length, 2)
+  assert.equal(nodes[0].value, String.raw`e^{i\pi}+1=0`)
+  assert.equal(nodes[1].value.trim(), String.raw`\zeta(s)=\sum_{n=1}^{\infty}\frac{1}{n^s}`)
+  assert.ok(nodes[1].type === 'math' || isDisplayFormula(nodes[1]))
+})
+test('explicit math fence renders as math but TeX source fence remains code', () => {
+  const formula = String.raw`\frac{1}{2}`
+  const input = '~~~math\n' + formula + '\n~~~\n\n~~~latex\n' + formula + '\n~~~'
+  const ast = parse(input)
+  assert.equal(ast.children[0].type, 'math')
+  assert.equal(ast.children[0].value, formula)
+  assert.equal(ast.children[1].type, 'code')
+  assert.equal(ast.children[1].value, formula)
+})
+test('same-line formula retains the actual equation', () => {
+  const [node] = formulas(parse('$$E=mc^2$$'))
+  assert.equal(node?.value.trim(), 'E=mc^2')
+})
