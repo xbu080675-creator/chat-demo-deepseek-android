@@ -97,7 +97,7 @@ export const OutputViewer = ({ source, markdown, sources, onClose }: {
       </div>
       {tab === 'preview' ? <div className={styles.preview}>
         <ScrollToBottomContext.Provider value={noScroll}>
-          <Markdown content={markdown} loading={false} cacheKey="fullscreen-output" disableLink={false} sources={sources} />
+          <Markdown article className="ds-article-reader" content={markdown} loading={false} cacheKey="fullscreen-output" disableLink={false} sources={sources} />
         </ScrollToBottomContext.Provider>
       </div> : tab === 'source' ? <pre className={styles.raw}>{source}</pre> : <>
         <div className={styles.meta}>{zh ? '按原始顺序选择公式和代码，可跨类型多选。点击代码行可精确多选；复制为 Markdown 保留格式。' : 'Select formulas and code in source order. Tap code lines and copy as Markdown to preserve formatting.'}</div>
