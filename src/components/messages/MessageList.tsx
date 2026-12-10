@@ -12,6 +12,7 @@ import { closeSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
 import { ScrollToBottomContext } from './scrollContext.js'
 import { UserMessage } from './UserMessage.js'
+import { useEditState } from './editState.js'
 import type { Message } from '../../services/chat/types.js'
 
 /**
@@ -44,6 +45,7 @@ export const MessageList = ({
   footer: React.ReactNode
 }) => {
   const isMobile = useIsMobile()
+  const editing = useEditState(state => state?.sessionId === session.id)
   const zh = useSettings(state => state.locale === 'zh-CN')
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -79,11 +81,11 @@ export const MessageList = ({
   // Layout and Markdown updates share one scheduled follow operation.
   // Never write scrollTop while a hand, wheel or scrollbar owns the viewport.
   const scrollToBottom = useCallback(() => {
-    if (!stickyRef.current || interactionRef.current || followFrame.current !== null) return
+    if (useEditState.getState() || !stickyRef.current || interactionRef.current || followFrame.current !== null) return
     followFrame.current = requestAnimationFrame(() => {
       followFrame.current = null
       const el = scrollRef.current
-      if (!el || !stickyRef.current || interactionRef.current) return
+      if (!el || useEditState.getState() || !stickyRef.current || interactionRef.current) return
       const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
       if (Math.abs(el.scrollTop - bottom) > 1) el.scrollTop = bottom
       scrollTopRef.current = el.scrollTop
@@ -317,7 +319,7 @@ export const MessageList = ({
             </div>
           ) : null}
         </div>
-        {footer}
+        <div style={editing ? { display: 'none' } : { display: 'contents' }} aria-hidden={editing}>{footer}</div>
       </div>
     </ScrollToBottomContext.Provider>
   )
