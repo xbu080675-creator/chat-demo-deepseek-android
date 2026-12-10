@@ -11,6 +11,7 @@ import type {
   FilePurpose,
   MessageStreamEvent,
   MessageUsage,
+  ReportedTokens,
   TextCitation,
 } from './types.js'
 
@@ -262,8 +263,14 @@ export async function* streamMessage(
     }
     const normalized = generic ? normalizeAnthropicEvent(payload, genericUsage) : payload
     const event = readMessageEvent(normalized)
-    if (generic && event?.type === 'message_start') genericUsage = event.message.usage
-    if (generic && event?.type === 'message_delta') genericUsage = event.usage ?? genericUsage
+    if (event?.type === 'message_start') {
+      if (!generic && event.message.usage) event.message.usage = { ...event.message.usage, reportedTokens: normalizeUsage(event.message.usage)?.reportedTokens }
+      genericUsage = event.message.usage
+    }
+    if (event?.type === 'message_delta') {
+      if (!generic && event.usage) event.usage = { ...event.usage, reportedTokens: normalizeUsage(event.usage, genericUsage)?.reportedTokens }
+      genericUsage = event.usage ?? genericUsage
+    }
     if (!event) {
       continue
     }
@@ -290,18 +297,59 @@ const plainMessages = (body: CreateMessageRequest) => body.messages.flatMap((mes
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
 
-const tokenCount = (value: unknown, fallback = 0) =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback
+const reportedCount = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 
-// Standard Anthropic usage often omits cache fields; output updates omit input usage.
+const withTotal = (counts: ReportedTokens): ReportedTokens => ({
+  ...counts,
+  total: counts.total ?? (counts.input !== undefined && counts.output !== undefined
+    ? counts.input + counts.output : undefined),
+})
+
+// Anthropic-style input_tokens excludes cache reads and writes. Do not
+// invent a cache split or an input total when the endpoint omits fields.
 const normalizeUsage = (value: unknown, previous?: MessageUsage): MessageUsage | undefined => {
   const data = asRecord(value)
   if (!data) return previous
+  const old = previous?.reportedTokens
+  const uncached = reportedCount(data.input_tokens) ?? old?.uncached
+  const cached = reportedCount(data.cache_read_input_tokens) ?? old?.cached
+  const cacheWrite = reportedCount(data.cache_creation_input_tokens) ?? old?.cacheWrite
+  const output = reportedCount(data.output_tokens) ?? old?.output
+  const input = uncached !== undefined && cached !== undefined && cacheWrite !== undefined
+    ? uncached + cached + cacheWrite : undefined
+  const counts = withTotal({ input, output, uncached, cached, cacheWrite })
+  if (!Object.values(counts).some(v => v !== undefined)) return previous
   return {
-    input_tokens: tokenCount(data.input_tokens, previous?.input_tokens),
-    output_tokens: tokenCount(data.output_tokens, previous?.output_tokens),
-    cache_creation_input_tokens: tokenCount(data.cache_creation_input_tokens, previous?.cache_creation_input_tokens),
-    cache_read_input_tokens: tokenCount(data.cache_read_input_tokens, previous?.cache_read_input_tokens),
+    input_tokens: uncached ?? 0,
+    output_tokens: output ?? 0,
+    cache_creation_input_tokens: cacheWrite ?? 0,
+    cache_read_input_tokens: cached ?? 0,
+    reportedTokens: counts,
+  }
+}
+
+// OpenAI-style prompt_tokens includes cached tokens. Never add cache hits
+// or reasoning tokens to totals a second time.
+const normalizeOpenAIUsage = (value: unknown): MessageUsage | undefined => {
+  const data = asRecord(value)
+  if (!data) return undefined
+  const input = reportedCount(data.prompt_tokens)
+  const output = reportedCount(data.completion_tokens)
+  const candidate = reportedCount(asRecord(data.prompt_tokens_details)?.cached_tokens)
+    ?? reportedCount(data.prompt_cache_hit_tokens)
+  const cached = input !== undefined && candidate !== undefined && candidate > input ? undefined : candidate
+  const miss = reportedCount(data.prompt_cache_miss_tokens)
+  const uncached = miss ?? (input !== undefined && cached !== undefined ? input - cached : undefined)
+  const reasoning = reportedCount(asRecord(data.completion_tokens_details)?.reasoning_tokens)
+  const counts = withTotal({ input, output, cached, uncached, reasoning, total: reportedCount(data.total_tokens) })
+  if (!Object.values(counts).some(v => v !== undefined)) return undefined
+  return {
+    input_tokens: uncached ?? input ?? 0,
+    output_tokens: output ?? 0,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: cached ?? 0,
+    reportedTokens: counts,
   }
 }
 
@@ -356,6 +404,7 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
       ...(body.system ? [{ role: 'system', content: body.system }] : []),
       ...plainMessages(body),
     ], stream: provider.deliveryMode !== 'buffered',
+      ...(provider.deliveryMode !== 'buffered' && provider.requestUsage ? { stream_options: { include_usage: true } } : {}),
       ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'effort' ? { reasoning_effort: 'medium' } : {}),
       ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'thinking' ? { thinking: { type: 'enabled' } } : {}),
       ...(body.tools.some(tool => tool.type === 'deepseek_web_search') && searchModeFor(provider) === 'openai-web' ? { web_search_options: {} } : {}),
@@ -393,14 +442,7 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
       started = true
       yield { type: 'message_start', deliveryMode: 'stream', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
     }
-    if (chunk.usage) {
-      const cached = tokenCount(chunk.usage.prompt_tokens_details?.cached_tokens)
-      usage = {
-        input_tokens: Math.max(0, tokenCount(chunk.usage.prompt_tokens) - cached),
-        cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
-        output_tokens: tokenCount(chunk.usage.completion_tokens),
-      }
-    }
+    if (chunk.usage) usage = normalizeOpenAIUsage(chunk.usage) ?? usage
     const choice = chunk.choices?.[0]
     if (!choice) continue
     const reasoning = choice.delta?.reasoning_content ?? choice.delta?.reasoning
@@ -496,13 +538,7 @@ async function* playCompleteResponse(response: Response, body: CreateMessageRequ
     stop === 'content_filter' || stop === 'refusal' ? 'refusal' :
     stop === 'tool_calls' || stop === 'tool_use' || stop === 'pause_turn' ? 'tool_use' : 'end_turn'
   if (!blocks.length && reason === 'end_turn') throw new ApiError('protocol', 'Complete response contains no supported text')
-  const u = asRecord(root.usage)
-  const cached = tokenCount(asRecord(u?.prompt_tokens_details)?.cached_tokens)
-  const usage = anthropic ? normalizeUsage(u) : u ? {
-    input_tokens: Math.max(0, tokenCount(u.prompt_tokens) - cached),
-    cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
-    output_tokens: tokenCount(u.completion_tokens),
-  } : undefined
+  const usage = anthropic ? normalizeUsage(root.usage) : normalizeOpenAIUsage(root.usage)
   yield { type: 'message_start', deliveryMode: 'buffered', message: {
     id: typeof root.id === 'string' ? root.id : 'buffered',
     model: typeof root.model === 'string' ? root.model : body.model,
