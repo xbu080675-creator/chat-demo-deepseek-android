@@ -5,6 +5,8 @@ import { useChatStore } from '../../services/chat/store.js'
 import { useUploads } from '../../services/attachments.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import { normalizePricing, type TokenPricing } from '../../services/tokenPricing.js'
+import { queryKeyQuota, billingError } from '../../services/api/billing.js'
+import type { BillingAdapter, KeyQuota } from '../../services/billingAdapter.js'
 import styles from './ProviderSettings.module.css'
 
 export const ProviderSettings = () => {
@@ -37,8 +39,32 @@ export const ProviderSettings = () => {
       }
     }}>{zh ? '删除当前 API 档案' : 'Delete current API profile'}</button> : <button type="button" disabled={disabled} onClick={() => setAdding(false)}>{zh ? '取消新建' : 'Cancel new profile'}</button>}
     {profileError ? <small role="alert">{profileError}</small> : null}
+    {!adding ? <QuotaCheck key={active} disabled={disabled} zh={zh} /> : null}
     <ProviderEditor key={active + ':' + adding} adding={adding} onBusy={setLoadingModels} onSaved={() => setAdding(false)} />
   </section>
+}
+
+const QuotaCheck = ({ disabled, zh }: { disabled: boolean; zh: boolean }) => {
+  const profile = useSettings(state => state.profiles.find(p => p.id === state.activeProfileId))
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ profile: typeof profile; quota: KeyQuota } | null>(null)
+  const [error, setError] = useState('')
+  if (!profile || profile.provider.billingAdapter !== 'new-api') return null
+  const quota = result?.profile === profile ? result.quota : undefined
+  return <>
+    <button type="button" disabled={disabled || busy || !profile.apiKey} onClick={async () => {
+      setBusy(true); setResult(null); setError('')
+      try { setResult({ profile, quota: await queryKeyQuota(profile) }) }
+      catch (e) { setError(billingError(e, zh)) }
+      finally { setBusy(false) }
+    }}>{busy ? (zh ? '正在查询令牌额度…' : 'Querying key quota…') : (zh ? '查询已保存 API 的令牌额度' : 'Query saved API key quota')}</button>
+    {quota ? <div role="status">
+      <small>{zh ? '令牌剩余额度（不代表账户余额）' : 'Key quota remaining (not account balance)'}: {quota.unlimited ? (zh ? '不限额' : 'Unlimited') : quota.available?.toLocaleString() ?? '—'}{quota.availableUsd !== undefined ? ' · USD ≈ ' + quota.availableUsd.toFixed(6) : ''}</small>
+      <small>{zh ? '令牌已用额度' : 'Key quota used'}: {quota.used?.toLocaleString() ?? '—'}{quota.usedUsd !== undefined ? ' · USD ≈ ' + quota.usedUsd.toFixed(6) : ''}</small>
+      <small>{zh ? '金额为按当前站点换算参数折算的美元额度，不是充值实付金额。' : 'USD quota equivalent using current site conversion, not actual cash paid.'}</small>
+    </div> : null}
+    {error ? <small role="status">{error}</small> : null}
+  </>
 }
 
 type PriceDraft = { currency: string; exchangeRate: string; input: string; output: string; cached: string; cacheWrite: string }
@@ -70,6 +96,7 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
   const [searchMode, setSearchMode] = useState<SearchMode>(adding ? 'none' : searchModeFor(current))
   const [deliveryMode, setDeliveryMode] = useState<'stream' | 'buffered'>(adding ? 'stream' : current.deliveryMode ?? 'stream')
   const [mathFormatting, setMathFormatting] = useState(adding || current.mathFormatting !== false)
+  const [billingAdapter, setBillingAdapter] = useState<BillingAdapter>(adding ? 'none' : current.billingAdapter ?? 'none')
   const [requestUsage, setRequestUsage] = useState(!adding && current.requestUsage === true)
   const [key, setKey] = useState('')
   const [ids, setIds] = useState(adding ? [] : cachedIds)
@@ -113,7 +140,8 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
         const p = parsePrice(draft)
         return p && id.trim() ? [[id, p] as const] : []
       }))
-      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode, deliveryMode, requestUsage, mathFormatting, prices })
+      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode, deliveryMode, requestUsage, mathFormatting, prices, billingAdapter })
+      if (billingAdapter === 'openrouter' && next.billingAdapter !== 'openrouter') throw new Error(zh ? 'OpenRouter 适配器仅支持官方域名' : 'OpenRouter adapter requires the official domain')
       const apiKey = credential()
       // A manual ID remains usable for endpoints that do not expose /models.
       if (!loaded && !window.confirm(zh ? '尚未成功获取模型列表。确认手动保存此 API 和模型？' : 'The model list has not been loaded. Save this API and model manually?')) return
@@ -137,6 +165,7 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
           setSearchMode('none')
           setDeliveryMode('stream')
           setRequestUsage(false)
+          setBillingAdapter('none')
           setBase(value === 'deepseek' ? DEFAULT_PROVIDER.baseUrl : value === 'openai' ? 'https://api.openai.com/v1' : 'https://api.anthropic.com/v1')
           setModel(value === 'deepseek' ? DEFAULT_PROVIDER.model : '')
           setKey(''); setDraftPrices({}); resetList()
@@ -146,7 +175,7 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
           <option value="anthropic">Anthropic Messages</option>
         </select>
       </label>
-      {mode !== 'deepseek' ? <label>Base URL<input disabled={disabled} value={base} onChange={e => { setBase(e.target.value); setKey(''); setDraftPrices({}); resetList() }} type="url" placeholder="https://example.com/v1" autoComplete="off" /></label> : null}
+      {mode !== 'deepseek' ? <label>Base URL<input disabled={disabled} value={base} onChange={e => { setBase(e.target.value); setKey(''); setBillingAdapter('none'); setDraftPrices({}); resetList() }} type="url" placeholder="https://example.com/v1" autoComplete="off" /></label> : null}
       <label>API Key<input disabled={disabled} type="password" value={key} onChange={e => { setKey(e.target.value); resetList() }} autoComplete="off" spellCheck={false} placeholder={sameEndpoint && savedKey ? (zh ? '已保存，留空使用现有密钥' : 'Saved; leave blank to reuse') : (zh ? '请输入 API Key' : 'Enter API key')} /></label>
       <button type="button" disabled={disabled || (!key.trim() && !(sameEndpoint && savedKey))} onClick={() => void load()}>{busy ? (zh ? '正在获取模型…' : 'Loading models…') : (zh ? '获取模型列表' : 'Load models')}</button>
       {ids.length > 0 ? <>
@@ -160,6 +189,16 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
         {filtered.length > 500 ? <small>{zh ? '仅显示前 500 项，请搜索缩小范围' : 'First 500 shown; search to narrow down'}</small> : null}
       </> : null}
       <label>Model ID<input disabled={disabled} value={model} onChange={e => setModel(e.target.value)} placeholder={zh ? '从列表选择或手动输入' : 'Select or enter manually'} autoComplete="off" /></label>
+      {mode !== 'deepseek' ? <>
+        <label>{zh ? '服务商账单适配（实验）' : 'Provider billing adapter (experimental)'}
+          <select disabled={disabled} value={billingAdapter} onChange={e => setBillingAdapter(e.target.value as BillingAdapter)}>
+            <option value="none">{zh ? '关闭，仅本地估算' : 'Off, local estimate only'}</option>
+            <option value="new-api">New API / One API compatible</option>
+            <option value="openrouter">OpenRouter (openrouter.ai)</option>
+          </select>
+        </label>
+        <small>{zh ? '保存后手动查询才会发送只读请求。仅使用此 API 的同源固定接口及现有密钥，不自动探测其他网站。OpenRouter 仅允许官方域名。' : 'After saving, only manual lookups send read-only requests to fixed same-origin routes using this API key. OpenRouter is restricted to its official domain.'}</small>
+      </> : null}
       <strong>{zh ? 'Token 费用估算（当前模型）' : 'Token cost estimate (current model)'}</strong>
       <small>{zh ? '每百万 Token 单价；留空不估算。汇率为 1 单位计费货币兑换人民币金额。各模型独立保存；实际账单以服务商为准。' : 'Prices per million tokens; leave blank to disable. Exchange rate is CNY per billing currency unit. Saved per model; actual bills may differ.'}</small>
       {modelId ? <>
