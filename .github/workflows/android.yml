@@ -3,7 +3,14 @@ name: Build Android APK
 on:
   workflow_dispatch:
     inputs:
-      publish:
+          - name: Retain corresponding PRoot and talloc sources and runtime provenance
+        if: github.ref == 'refs/heads/integration/harness-android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-source-and-provenance
+          path: runtime-source/
+          if-no-files-found: error
+  publish:
         description: 'Publish signed stable GitHub Release'
         type: boolean
         default: false
@@ -23,9 +30,36 @@ permissions:
   contents: read
 
 jobs:
+  runtime:
+    if: github.ref == 'refs/heads/integration/harness-android'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.22.3
+      - name: Build full pinned upstream distribution and run Linux SDK tests
+        run: bash android-wrapper/harness/build-arm64-candidate.sh "$RUNNER_TEMP/harness-candidate"
+      - name: Build Android asset and test archive audit fixtures
+        run: |
+          python3 android-wrapper/harness/audit-runtime-archive.py --self-test
+          mkdir -p "$RUNNER_TEMP/harness-bundle"
+          python3 android-wrapper/harness/pack-android-runtime.py "$RUNNER_TEMP/harness-candidate/arm64-linux-rootfs.tar.gz" "$RUNNER_TEMP/harness-bundle/rootfs.zip"
+          cp "$RUNNER_TEMP/harness-candidate/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS} "$RUNNER_TEMP/harness-bundle/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-arm64-guest
+          path: ${{ runner.temp }}/harness-bundle/
+          compression-level: 0
+          if-no-files-found: error
   android:
+    needs: runtime
+    if: always() && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/integration/harness-android' && needs.runtime.result == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
       signed: ${{ steps.signing.outputs.signed }}
@@ -108,6 +142,42 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
         run: python3 android-wrapper/configure.py "$RUNNER_TEMP/chat-demo-android/android" "$APP_VERSION"
 
+      - name: Download complete guest bundle
+        if: github.ref == 'refs/heads/integration/harness-android'
+        uses: actions/download-artifact@v4
+        with:
+          name: full-arm64-guest
+          path: ${{ runner.temp }}/harness-bundle
+      - name: Build pinned native PRoot and loader
+        if: github.ref == 'refs/heads/integration/harness-android'
+        shell: bash
+        run: |
+          sdkmanager "ndk;28.2.13676358"
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/28.2.13676358"
+          bash android-wrapper/harness/vendor/proot-build/build-proot-android.sh "$RUNNER_TEMP/proot"
+          python3 - "$RUNNER_TEMP/proot" <<'PY'
+          import pathlib, re, subprocess, sys
+          root = pathlib.Path(sys.argv[1])
+          for name in ('libproot.so','libproot-loader.so'):
+              data = subprocess.check_output(['readelf','-lW',str(root / ('android-arm64-v8a-'+name))], text=True)
+              loads = [line.split()[-1] for line in data.splitlines() if line.strip().startswith('LOAD ')]
+              assert loads and all(int(x,16)>=16384 for x in loads), name + ': incompatible ELF alignment'
+          PY
+      - name: Package ARM64 guest, launcher and corresponding source provenance
+        if: github.ref == 'refs/heads/integration/harness-android'
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/chat-demo-android/android/app"
+          mkdir -p "$app/src/main/assets/harness" "$app/src/main/jniLibs/arm64-v8a" "$GITHUB_WORKSPACE/runtime-source"
+          cp "$RUNNER_TEMP/harness-bundle/rootfs.zip" "$app/src/main/assets/harness/"
+          cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot.so" "$app/src/main/jniLibs/arm64-v8a/libproot.so"
+          cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot-loader.so" "$app/src/main/jniLibs/arm64-v8a/libproot-loader.so"
+          cp "$RUNNER_TEMP/proot/"*-source-*.tar.gz "$GITHUB_WORKSPACE/runtime-source/"
+          cp -r android-wrapper/harness/vendor/proot-build "$GITHUB_WORKSPACE/runtime-source/"
+          cp "$RUNNER_TEMP/harness-bundle/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS} "$GITHUB_WORKSPACE/runtime-source/"
+          cp android-wrapper/harness/RUNTIME.md "$GITHUB_WORKSPACE/runtime-source/"
+          cp android-wrapper/harness/vendor/proot-build/LICENSE "$app/src/main/assets/harness/PROOT-BUILD-LICENSE.txt"
+          printf '\\nandroid { packagingOptions { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ["**/libproot*.so"] } } }\\n' >> "$app/build.gradle"
       - name: Detect fixed signing configuration
         id: signing
         env:
@@ -150,6 +220,7 @@ jobs:
         with:
           name: chat-demo-android-v${{ steps.version.outputs.version }}
           path: apk-output/*.apk
+          compression-level: 0
           if-no-files-found: error
 
   publish:
