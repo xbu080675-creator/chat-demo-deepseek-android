@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/deepseek-ai/deepseek-harness",
+  "sourceCommit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "version": "0.2.3-alpha.4",
+  "node": "24.22.3",
+  "packages": [
+    "@deepseek-ai/dsh",
+    "@deepseek-ai/dsh-sdk-client"
+  ],
+  "license": "MIT",
+  "androidRuntime": "not-packaged"
+}
