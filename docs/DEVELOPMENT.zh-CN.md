@@ -7,10 +7,10 @@
 
 ## 2. 当前事实与版本基线
 - 仓库 https://github.com/xbu080675-creator/chat-demo-deepseek-android 。main 为稳定分支，integration/harness-android 为实验集成分支。
-- 用户报告 v0.0.28 构建成功；v0.0.29 因未签名未做真机验收。不要称其已通过设备测试。
+- 用户报告 v0.0.28 构建成功；v0.0.29 初次未签名无法测试，固定签名修复后已完成部分真机验收。Android SDK 36、arm64-v8a、Shizuku UID 2000，原生诊断、配置映射预检和授权通过。截图不证明完整聊天回归、证书指纹一致、覆盖安装、数据完整或实际 Agent/设备工具可用；这些仍须独立验证。
 - 代码基线 6b4e48c06df45a935ea13c04e243180b50ff3059：APP_VERSION=0.0.29，Shizuku 13.1.5 最低 SDK 24 修复，Android 6 不再支持集成版。该提交三条 CI success：Linux SDK smoke 48631904503、ARM64 Linux candidate 48631904549、Android APK 48631904528（当时 unsigned）。
 - 新增离线候选包归档审计 38d2cd64fda3bdc6d591733e1008bd691806ac34。脚本及内嵌测试已提交；尚需验证实际候选包与 CI 接线。不是安装器。
-- 固定签名修复 feaabbd7ded244f2ec25ecdc108044efa4cfde86：实验分支和 main 使用既有 ANDROID_SIGNING_BUNDLE，其他分支拒绝固定签名；缺少密钥失败；仅 main 保留稳定发布资格。修复后的 CI 与真机安装待验证。
+- 固定签名修复 feaabbd7ded244f2ec25ecdc108044efa4cfde86：实验分支和 main 使用既有 ANDROID_SIGNING_BUNDLE，其他分支拒绝固定签名；缺少密钥失败；仅 main 保留稳定发布资格。修复后 Android CI 48659362639 已成功；2026-12-11 用户提供真机界面，应用已启动，Harness 平台诊断与 Shizuku 授权正常。
 - 上游 [upstream.json](../android-wrapper/harness/upstream.json)：DeepSeek Harness MIT，源提交 da0d9842537f4ce472691d53ad9467eaa5a0b0a8，CLI/SDK 0.2.3-alpha.4，Node 24.22.3。Ubuntu 24.04 ARM64 候选包已在 Linux CI 构建，未打包成 Android 运行时。
 
 | 模块 | 实现状态 | 验收缺口 |
@@ -92,7 +92,7 @@ pnpm build
 APP_VERSION 在 src/services/updates.ts；configure.py 按 major*1000000+minor*1000+patch 生成 versionCode。固定签名由 repository Actions secret ANDROID_SIGNING_BUNDLE（PKCS12 base64/password，alias chatdemo）提供，仅在签名步骤使用，sign.sh zipalign、apksigner sign/verify。保留私有离线备份，严禁公开密钥/密码，禁止临时签名覆盖。集成分支现使用既有固定签名生成测试 artifact，但不发布稳定 Release；main 发布条件保持原 workflow（push 成功或显式 dispatch publish），合并 main 前必须完成设备验收。稳定 Release 不覆盖既有 tag/资产，检查 stale main。更新检测只读取稳定 latest Release，校验版本和 APK 资产名，用户自行安装。实验版从 Actions artifact 获取，先确认签名证书 SHA-256、包名、版本号与已安装版本一致/兼容，勿卸载或清数据。没有 secret 则明确失败，不擅自生成新 key。Maven HTTP429 可有限重试，不能因此改业务代码或绕过 TLS/依赖验证。
 
 ## 10. 验收矩阵与路线
-P0a：0.0.29 固定签名 CI、APK 下载、证书核对、覆盖安装；确认历史/profile 保留。真机验收前不得升级稳定分支。
+P0a：0.0.29 固定签名 CI 已成功，设备已启动，平台诊断与 Shizuku 授权通过；证书指纹、覆盖安装、历史/profile 保留及完整聊天回归尚无独立验证。真机完整验收前不得升级稳定分支。
 P0b：候选包审计、自测及真实候选、可重现依赖/许可、PRoot/loader 产物及安全安装/回滚。
 P0c：Android 无凭据启动/退出；验证设备 ABI、空间、服务生命周期、断网、杀进程和低存储。随后私有 IPC、单次真实文本请求、取消、准确 token、拒绝自动重试。
 P1：持久任务 journal、单个只读工具、用户审批、文件 workspace、Shizuku/ADB 授权和受限设备工具。
