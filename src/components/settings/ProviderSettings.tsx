@@ -19,6 +19,7 @@ export const ProviderSettings = () => {
   const [reasoningMode, setReasoningMode] = useState(reasoningModeFor(current))
   const [searchMode, setSearchMode] = useState(searchModeFor(current))
   const [deliveryMode, setDeliveryMode] = useState<'stream' | 'buffered'>(current.deliveryMode ?? 'stream')
+  const [mathFormatting, setMathFormatting] = useState(current.mathFormatting !== false)
   const [requestUsage, setRequestUsage] = useState(current.requestUsage === true)
   const [key, setKey] = useState('')
   const [ids, setIds] = useState(cachedIds)
@@ -51,7 +52,7 @@ export const ProviderSettings = () => {
   const save = () => {
     if (disabled) return
     try {
-      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode, deliveryMode, requestUsage })
+      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode, deliveryMode, requestUsage, mathFormatting })
       const apiKey = credential()
       // A manual ID remains usable for endpoints that do not expose /models.
       if (!loaded && !window.confirm(zh ? '尚未成功获取模型列表。确认手动保存此 API 和模型？' : 'The model list has not been loaded. Save this API and model manually?')) return
@@ -115,6 +116,13 @@ export const ProviderSettings = () => {
             <small>{zh ? '仅在中转站支持时开启。关闭也会读取服务端主动返回的用量；不支持此参数时可关闭后手动重试。' : 'Enable only for supported endpoints. Unsolicited usage is still read when off. Disable and retry manually if rejected.'}</small>
           </label>
         ) : null}
+        <label>{zh ? '数学公式排版' : 'Mathematical formatting'}
+          <select disabled={disabled} value={mathFormatting ? 'on' : 'off'} onChange={e => setMathFormatting(e.target.value === 'on')}>
+            <option value="on">{zh ? '优先标准 LaTeX（推荐）' : 'Prefer standard LaTeX (recommended)'}</option>
+            <option value="off">{zh ? '不添加排版提示' : 'Do not add formatting guidance'}</option>
+          </select>
+          <small>{zh ? '向模型发送数学排版偏好，不改写已生成的内容。模型可能不遵循提示。' : 'Sends a formatting preference to the model; does not rewrite generated content. The model may not follow it.'}</small>
+        </label>
         <label>{zh ? '深度思考协议' : 'Reasoning protocol'}
           <select disabled={disabled} value={reasoningMode} onChange={e => setReasoningMode(e.target.value as ReasoningMode)}>
             <option value="none">{zh ? '不发送思考参数' : 'No reasoning parameter'}</option>
