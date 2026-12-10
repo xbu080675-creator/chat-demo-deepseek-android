@@ -1,6 +1,8 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { beginMessageEdit, endMessageEdit, useEditState } from './editState.js'
+import { useOverlayBack } from '../../app/overlays.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { IconEditOutline16 } from '../base/icons.js'
 import { getFileViewType, isImage } from '../../services/attachments.js'
@@ -40,7 +42,10 @@ export const UserMessage = memo(function UserMessage({
   onSelectVersion: SelectMessageVersion
 }) {
   const t = useTranslate()
-  const [editing, setEditing] = useState(false)
+  const editing = useEditState(state => state?.sessionId === sessionId && state.messageId === message.id)
+  const setEditing = (value: boolean) => value ? beginMessageEdit(sessionId, message.id) : endMessageEdit(message.id)
+  useEffect(() => () => endMessageEdit(message.id), [message.id])
+  useOverlayBack(editing, () => endMessageEdit(message.id), 10)
   const [draft, setDraft] = useState(message.content)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const isMobile = useIsMobile()
