@@ -260,7 +260,7 @@ body {
   --jelly-material: linear-gradient(135deg, rgba(255,255,255,.80), rgba(231,241,255,.45) 55%, rgba(255,241,234,.48));
   --jelly-control: linear-gradient(150deg, rgba(255,255,255,.88), rgba(219,234,253,.65));
   --jelly-bubble: linear-gradient(145deg, rgba(237,248,255,.94), rgba(199,221,251,.83));
-  --jelly-accent: linear-gradient(155deg, #83c0ff 0%, #4c86ed 45%, #385bd7 100%);
+  --jelly-accent: linear-gradient(155deg, #386ac7 0%, #345fca 45%, #294bb5 100%);
   --jelly-accent-ink: #2045a6;
   --jelly-selected: linear-gradient(150deg, #e5f4ff, #c5dbff);
   --jelly-edge: rgba(95,122,164,.20);
@@ -284,7 +284,7 @@ body[data-ds-dark-theme] {
   --jelly-material: linear-gradient(135deg, rgba(55,69,91,.86), rgba(31,40,58,.81) 57%, rgba(52,43,62,.78));
   --jelly-control: linear-gradient(145deg, rgba(72,88,115,.72), rgba(38,48,67,.90));
   --jelly-bubble: linear-gradient(145deg, rgba(60,89,137,.94), rgba(40,57,92,.93));
-  --jelly-accent: linear-gradient(155deg, #8dbfff 0%, #547ce3 49%, #3a54be 100%);
+  --jelly-accent: linear-gradient(155deg, #3f6ec8 0%, #3f64cc 49%, #3049ac 100%);
   --jelly-accent-ink: #f4f8ff;
   --jelly-selected: linear-gradient(145deg, #405c85, #324873);
   --jelly-edge: rgba(196,217,255,.15);
