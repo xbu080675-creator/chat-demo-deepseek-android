@@ -1,13 +1,12 @@
 import clsx from 'clsx'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
+import { useIsMobile } from '../../app/viewport.js'
+import { useAnimatedClose, useOverlayBack, useSwipeDismiss } from '../../app/overlays.js'
 import { createPortal } from 'react-dom'
 import { useTranslate } from '../../i18n/index.js'
 import { IconCloseOutline16 } from './icons.js'
 import { IconButton } from './IconButton.js'
 import styles from './Modal.module.css'
-
-/** 当前打开的弹窗，后打开的在末尾；叠放时 Esc 只关闭最上层 */
-const openModals: object[] = []
 
 /** 遮罩 + 居中卡片，Esc / 点遮罩关闭 */
 export const Modal = ({
@@ -31,29 +30,19 @@ export const Modal = ({
 }) => {
   const t = useTranslate()
   const titleId = useId()
-  const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
-  useEffect(() => {
-    const token = {}
-    openModals.push(token)
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && openModals.at(-1) === token) {
-        onCloseRef.current()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      openModals.splice(openModals.indexOf(token), 1)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [])
+  const contentRef = useRef<HTMLDivElement>(null)
+  const mobile = useIsMobile()
+  const close = useAnimatedClose(contentRef, onClose, mobile ? 'down' : 'center')
+  useOverlayBack(true, close, 100)
+  useSwipeDismiss(contentRef, mobile, 'down', close)
 
   return createPortal(
     <div
       className={styles.overlay}
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+      onMouseDown={(event) => event.target === event.currentTarget && close()}
     >
       <div
+        ref={contentRef}
         className={clsx(styles.content, className)}
         role="dialog"
         aria-modal="true"
@@ -69,7 +58,7 @@ export const Modal = ({
               tone="primary"
               icon={<IconCloseOutline16 />}
               aria-label={t('close')}
-              onClick={onClose}
+              onClick={close}
             />
           ) : null}
         </div>
