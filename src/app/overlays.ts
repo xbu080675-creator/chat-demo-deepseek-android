@@ -29,7 +29,7 @@ export function useOverlayBack(open: boolean, close: () => void, priority = 100)
     return () => { const i = entries.indexOf(item); if (i >= 0) entries.splice(i, 1) }
   }, [open, priority])
 }
-export type Direction = 'up' | 'down' | 'left' | 'right'
+import { isDismissSwipe, type Direction } from './swipeDismiss.js'
 export function useSwipeDismiss<T extends HTMLElement>(ref: RefObject<T | null>, open: boolean, direction: Direction | (() => Direction), close: () => void) {
   const latest = useRef({ direction, close })
   latest.current = { direction, close }
@@ -56,10 +56,7 @@ export function useSwipeDismiss<T extends HTMLElement>(ref: RefObject<T | null>,
       const a = start; start = undefined
       const t = e.changedTouches[0]
       if (!a || !t || e.touches.length || window.getSelection()?.toString()) return
-      const vertical = a.d === 'up' || a.d === 'down'
-      const dx = t.clientX - a.x, dy = t.clientY - a.y
-      const axis = vertical ? dy : dx, cross = vertical ? dx : dy
-      if ((a.d === 'up' || a.d === 'left' ? -axis : axis) >= 64 && Math.abs(axis) > Math.abs(cross) * 1.4) {
+      if (isDismissSwipe(t.clientX - a.x, t.clientY - a.y, a.d)) {
         if (e.cancelable) e.preventDefault()
         latest.current.close()
       }
