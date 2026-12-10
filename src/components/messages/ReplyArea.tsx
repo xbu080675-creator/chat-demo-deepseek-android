@@ -1,7 +1,7 @@
 import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useId, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -170,9 +170,14 @@ const StepItem = ({
   finishStepPlayback: boolean
   onStepComplete: (key: string, text: string) => void
 }) => {
+  const text = getStepPlaybackText(step) ?? ''
+  const key = step.type === 'thinking' || step.type === 'text' ? step.key : null
+  const notifyComplete = useCallback(() => {
+    if (key !== null) onStepComplete(key, text)
+  }, [key, text, onStepComplete])
+  const onPlaybackComplete = animateOnMount && !finishStepPlayback ? notifyComplete : undefined
   switch (step.type) {
     case 'thinking': {
-      const text = getStepPlaybackText(step) ?? ''
       const lastBlock = step.blocks.at(-1)
       const thinking =
         streaming && lastBlock?.startedAt !== undefined && lastBlock.endedAt === undefined
@@ -183,7 +188,7 @@ const StepItem = ({
             loading={thinking}
             finishImmediately={finishStepPlayback || message.status === 'stopped' || message.status === 'error'}
             animateOnMount={animateOnMount}
-            onPlaybackComplete={() => onStepComplete(step.key, text)}
+            onPlaybackComplete={onPlaybackComplete}
             cacheKey={`${message.id}-${step.key}`}
             disableLink
           />
@@ -191,13 +196,14 @@ const StepItem = ({
       )
     }
     case 'text': {
-      const text = getStepPlaybackText(step) ?? ''
       return (
         <ContentItem isLast={isLast} active={false}>
           <Markdown
             content={text}
             loading={streaming && isLast}
-            finishImmediately={message.status === 'stopped' || message.status === 'error'}
+            finishImmediately={finishStepPlayback || message.status === 'stopped' || message.status === 'error'}
+            animateOnMount={animateOnMount}
+            onPlaybackComplete={onPlaybackComplete}
             cacheKey={`${message.id}-${step.key}`}
             disableLink={false}
             sources={sources}
