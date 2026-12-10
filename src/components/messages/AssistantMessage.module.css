@@ -147,3 +147,5 @@
   .actions, .summary { transition: none; }
   .waitingDot { animation: none; opacity: 0.7; }
 }
+
+.deliveryNotice { margin-bottom: 6px; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
