@@ -1,5 +1,6 @@
 import clsx from 'clsx'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useOverlayBack, useSwipeDismiss } from '../../app/overlays.js'
 import { useTranslate } from '../../i18n/index.js'
 import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
 import { setSiderCollapsed } from '../../services/settings.js'
@@ -142,16 +143,21 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
 
 /** 移动端抽屉：浮在页面上方，点空白区域关闭。 */
 export const MobileSider = () => {
-  const open = useMobileSider((state) => state.open)
-  if (!open) {
-    return null
-  }
-  return (
-    <>
-      <div className={styles.drawerMask} onClick={closeMobileSider} />
-      <div className={styles.drawer}>
-        <Sider mobile />
-      </div>
-    </>
-  )
+  const open = useMobileSider(state => state.open)
+  const drawer = useRef<HTMLDivElement>(null)
+  const [mounted, setMounted] = useState(open)
+  useEffect(() => {
+    if (open) { setMounted(true); return }
+    const timer = window.setTimeout(() => setMounted(false), 240)
+    return () => window.clearTimeout(timer)
+  }, [open])
+  useOverlayBack(open, closeMobileSider, 30)
+  useSwipeDismiss(drawer, open && mounted, 'left', closeMobileSider)
+  if (!mounted && !open) return null
+  return <>
+    <div className={styles.drawerMask} data-open={open} onClick={closeMobileSider} />
+    <div ref={drawer} className={styles.drawer} data-open={open} inert={!open} aria-hidden={!open}>
+      <Sider mobile />
+    </div>
+  </>
 }
