@@ -1,0 +1,99 @@
+// Real upstream SDK + real upstream Agent loop, with a deterministic local fake
+// provider. No user profile, user key, model-generated command or external API.
+// This validates Linux host integration, NOT Android execution.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+
+const lock = JSON.parse(await readFile(new URL('./upstream.json', import.meta.url), 'utf8'))
+const install = resolve(process.argv[2])
+for (const name of lock.packages) {
+  const manifest = JSON.parse(await readFile(join(install,'node_modules',name,'package.json'),'utf8'))
+  assert.equal(manifest.version, lock.version, name)
+}
+const { DeepSeekHarness } = await import(pathToFileURL(join(install,'node_modules/@deepseek-ai/dsh-sdk-client/lib/index.js')).href)
+const root = await mkdtemp(join(tmpdir(),'chatdemo-dsh-smoke-'))
+const calls = []
+const marker = 'HARNESS_SMOKE_OK'
+const model = 'chatdemo-smoke-model'
+const key = 'chatdemo-local-fixture-only'
+const server = createServer(async (req,res) => {
+  try {
+    const chunks = []
+    let size = 0
+    for await (const chunk of req) {
+      size += chunk.length
+      if (size > 2*1024*1024) throw Error('fixture input limit')
+      chunks.push(chunk)
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const anthropic = req.url === '/anthropic/v1/messages'
+    const openai = req.url === '/openai/v1/chat/completions'
+    if (req.method !== 'POST' || !(anthropic || openai) || body.model !== model ||
+        !(anthropic ? req.headers['x-api-key'] === key : req.headers.authorization === 'Bearer '+key)) {
+      res.writeHead(400,{'content-type':'application/json'}).end('{"error":{"message":"unexpected fixture request"}}')
+      return
+    }
+    calls.push(anthropic?'anthropic':'openai')
+    res.writeHead(200,{'content-type':'text/event-stream'})
+    const data = value => res.write('data: '+JSON.stringify(value)+'\n\n')
+    const event = value => res.write('event: '+value.type+'\ndata: '+JSON.stringify(value)+'\n\n')
+    if (anthropic) {
+      event({type:'message_start',message:{id:'msg_fixture',type:'message',role:'assistant',model,content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:3,output_tokens:1}}})
+      event({type:'content_block_start',index:0,content_block:{type:'text',text:''}})
+      event({type:'content_block_delta',index:0,delta:{type:'text_delta',text:marker}})
+      event({type:'content_block_stop',index:0})
+      event({type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:2}})
+      event({type:'message_stop'})
+    } else {
+      const chunk = (delta,finish_reason=null,usage) => ({id:'chatcmpl_fixture',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}],...(usage?{usage}:{})})
+      data(chunk({role:'assistant',content:''}))
+      data(chunk({content:marker}))
+      data(chunk({},'stop',{prompt_tokens:3,completion_tokens:2,total_tokens:5}))
+      res.write('data: [DONE]\n\n')
+    }
+    res.end()
+  } catch { if (!res.headersSent) res.writeHead(400); res.end() }
+})
+try {
+  await new Promise((ok,fail) => {server.once('error',fail);server.listen(0,'127.0.0.1',ok)})
+  const port = server.address().port
+  for (const [name,api] of [['openai','openai-completions'],['anthropic','anthropic-messages']]) {
+    const cwd = join(root,name), home = join(cwd,'home'), workspace = join(cwd,'workspace')
+    await mkdir(home,{recursive:true,mode:0o700}); await mkdir(workspace,{mode:0o700})
+    const patch = join(cwd,'profile.patch.yml')
+    const provider = 'chatdemo-smoke-'+name
+    // JSON is valid YAML. Route is isolated in a disposable SDK home.
+    await writeFile(patch,JSON.stringify([{id:'llm-pi-ai',config:{providers:{
+      [provider]:{displayName:'Local fixture',apiKeyEnv:'CHATDEMO_FIXTURE_KEY',api,
+        baseURL:'http://127.0.0.1:'+port+'/'+name+'/v1',
+        models:[{id:model,input:['text'],contextWindow:8192,maxTokens:512}]}
+    }}}]),{mode:0o600})
+    const harness = new DeepSeekHarness({
+      profile:'sdk',dshHome:home,processCwd:workspace,cwd:workspace,patches:[patch],provider,model,
+      maxTokens:64,approvalRequests:true,onUserQuestion:async()=>({cancelled:true}),
+      initializeTimeoutMs:45000,requestTimeoutMs:45000,shutdownTimeoutMs:10000,
+      env:{PATH:process.env.PATH,HOME:home,TMPDIR:cwd,LANG:'C.UTF-8',
+        DSH_TELEMETRY_DISABLED:'1',CHATDEMO_FIXTURE_KEY:key}
+    })
+    try {
+      harness.client.start()
+      harness.client.onRequest(async method => {
+        if (method === 'approval/request') return {outcome:'rejected'}
+        throw Error('Unexpected SDK request')
+      })
+      await harness.start()
+      const result = await harness.run('Return the fixed smoke-test marker.')
+      assert.equal(result.finalResponse,marker,api)
+      assert.equal(calls.filter(p=>p===name).length,1,api+' request count')
+      console.log(api+': real upstream SDK / Agent / local SSE round trip PASS')
+    } finally { await harness.close() }
+  }
+  assert.deepEqual(calls,['openai','anthropic'])
+} finally {
+  await new Promise(ok=>{server.close(ok);server.closeAllConnections()})
+  await rm(root,{recursive:true,force:true})
+}
