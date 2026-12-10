@@ -34,7 +34,7 @@ export function billingUrl(base: string, route: BillingRoute, generationId?: str
 
 export function quotaPerUsd(value: unknown): number | undefined {
   const root = record(value)
-  if (root?.success !== true && root?.code !== true) return undefined
+  if (!root || (root.success !== true && root.code !== true)) return undefined
   const q = amount(record(root.data)?.quota_per_unit)
   return q !== undefined && q > 0 ? q : undefined
 }
@@ -54,7 +54,7 @@ export function parseNewApiQuota(value: unknown, perUsd?: number): KeyQuota {
 export function parseNewApiLog(value: unknown, id: string, perUsd?: number): BillingRecord {
   if (!safeRequestId(id)) throw new Error('NO_REQUEST_ID')
   const root = record(value)
-  if ((root?.success !== true && root?.code !== true) || !Array.isArray(root?.data)) throw new Error('UNSUPPORTED_RESPONSE')
+  if (!root || (root.success !== true && root.code !== true) || !Array.isArray(root.data)) throw new Error('UNSUPPORTED_RESPONSE')
   // Only a unique consumption log with the exact relay request ID is a match.
   const matches = root.data.map(record).filter(row => row?.type === 2 && row.request_id === id)
   if (matches.length !== 1) throw new Error(matches.length ? 'AMBIGUOUS_REQUEST' : 'NO_MATCH')
@@ -68,7 +68,7 @@ export function parseNewApiLog(value: unknown, id: string, perUsd?: number): Bil
 
 export function parseOpenRouterGeneration(value: unknown, id: string): BillingRecord {
   const data = record(record(value)?.data)
-  if (!safeGenerationId(id) || data?.id !== id) throw new Error('NO_MATCH')
+  if (!data || !safeGenerationId(id) || data.id !== id) throw new Error('NO_MATCH')
   const usd = amount(data.total_cost)
   if (usd === undefined) throw new Error('UNSUPPORTED_RESPONSE')
   return { source: 'openrouter', usd, input: count(data.native_tokens_prompt) ?? count(data.tokens_prompt),
