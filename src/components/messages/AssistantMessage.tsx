@@ -13,6 +13,7 @@ import { IconButton } from '../base/IconButton.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
 import { Markdown } from '../markdown/Markdown.js'
+import { OutputViewer } from '../markdown/OutputViewer.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
@@ -48,6 +49,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const t = useTranslate()
   const zh = useSettings(state => state.locale === 'zh-CN')
   const [usageOpen, setUsageOpen] = useState(false)
+  const [viewerOpen, setViewerOpen] = useState(false)
   const canUsePrefill = useSettings(state => state.provider.mode === 'deepseek')
   const view = useReplyView(message, streaming)
   const panelEntry = useSearchPanel((state) => state.entry)
@@ -225,6 +227,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               onClick={() => setUsageOpen(true)}
             />
             {copyText ? <CopyButton text={copyText} /> : null}
+            {responseText && !refused ? <IconButton icon={<FullscreenOutputIcon />} tooltip={zh ? '全屏查看输出' : 'Fullscreen output'} tooltipPlacement="bottom" onClick={() => setViewerOpen(true)} /> : null}
             {responseText && !refused && canUsePrefill ? (
               <ReadAloudButton messageId={message.id} text={responseText} />
             ) : null}
@@ -255,10 +258,19 @@ export const AssistantMessage = memo(function AssistantMessage({
           ) : null}
         </div>
       )}
+      {viewerOpen && responseText && !refused ? <OutputViewer source={responseText}
+        markdown={[answer?.markdown, notice?.presentation === 'response' ? notice.text : null].filter(Boolean).join('\n\n')}
+        sources={view.sources} onClose={() => setViewerOpen(false)} /> : null}
       {usageOpen ? <TokenUsageDialog message={message} zh={zh} onClose={() => setUsageOpen(false)} /> : null}
     </div>
   )
 })
+
+const FullscreenOutputIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 2H2v4M10 2h4v4M2 10v4h4M14 10v4h-4" />
+  </svg>
+)
 
 /** Stacked token icon, not a currency amount. */
 const TokenUsageIcon = () => (
