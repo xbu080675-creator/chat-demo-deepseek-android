@@ -5,7 +5,7 @@ import { normalizeLocation, type UserLocation } from './location.js'
 export type ProviderMode = 'deepseek' | 'openai' | 'anthropic'
 export type ReasoningMode = 'none' | 'effort' | 'thinking' | 'budget' | 'adaptive'
 export type SearchMode = 'none' | 'openai-web' | 'anthropic-web'
-export type Provider = { mode: ProviderMode; baseUrl: string; model: string; reasoningMode?: ReasoningMode; searchMode?: SearchMode; deliveryMode?: 'stream' | 'buffered'; requestUsage?: boolean }
+export type Provider = { mode: ProviderMode; baseUrl: string; model: string; reasoningMode?: ReasoningMode; searchMode?: SearchMode; deliveryMode?: 'stream' | 'buffered'; requestUsage?: boolean; mathFormatting?: boolean }
 
 export const reasoningModeFor = (provider: Provider): ReasoningMode =>
   provider.mode === 'openai' ? (provider.reasoningMode === 'none' || provider.reasoningMode === 'thinking' ? provider.reasoningMode : 'effort') :
@@ -28,7 +28,7 @@ export const normalizeProvider = (provider: Provider): Provider => {
     throw new Error('Use an HTTPS base URL without credentials, query or fragment')
   }
   const baseUrl = url.href.replace(/\/+$/, '').replace(/\/(chat\/completions|messages|models)$/, '')
-  return { mode: provider.mode, baseUrl, model, reasoningMode: reasoningModeFor(provider), searchMode: searchModeFor(provider), deliveryMode: provider.deliveryMode === 'buffered' ? 'buffered' : 'stream', requestUsage: provider.mode === 'openai' && provider.requestUsage === true }
+  return { mode: provider.mode, baseUrl, model, reasoningMode: reasoningModeFor(provider), searchMode: searchModeFor(provider), deliveryMode: provider.deliveryMode === 'buffered' ? 'buffered' : 'stream', requestUsage: provider.mode === 'openai' && provider.requestUsage === true, mathFormatting: provider.mathFormatting !== false }
 }
 
 export type Locale = 'zh-CN' | 'en-US'
