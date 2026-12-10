@@ -156,6 +156,7 @@ const StepItem = ({
           <Markdown
             content={step.blocks.map((block) => block.thinking).join('')}
             loading={thinking}
+            finishImmediately={message.status === 'stopped' || message.status === 'error'}
             cacheKey={`${message.id}-${step.key}`}
             disableLink
           />
@@ -168,6 +169,7 @@ const StepItem = ({
           <Markdown
             content={step.markdown}
             loading={streaming && isLast}
+            finishImmediately={message.status === 'stopped' || message.status === 'error'}
             cacheKey={`${message.id}-${step.key}`}
             disableLink={false}
             sources={sources}
