@@ -62,5 +62,8 @@ body.change-theme *::after {
 }
 [data-jelly-scrim-moving] { transition: none !important; animation: none !important; }
 @media (pointer: coarse), (max-width: 767px) {
-  [data-jelly-grip="vertical"] { touch-action: pan-x; }
+  [data-jelly-grip="vertical"] { touch-action: none; }
 }
+
+/* Do not rearm entrance keyframes after a drag settles at the rest pose. */
+[data-jelly-interacted] { animation: none !important; }
