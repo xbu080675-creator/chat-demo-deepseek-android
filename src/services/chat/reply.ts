@@ -1,3 +1,4 @@
+import { safeRequestId, safeGenerationId } from '../billingAdapter.js'
 import type {
   AssistantBlockParam,
   FileBlockParam,
@@ -79,7 +80,10 @@ export const applyEvent = (
     reply.status === 'streaming' ? reply : { ...reply, status: 'streaming' }
   switch (event.type) {
     case 'message_start':
-      return { ...next, usage: event.message.usage ?? next.usage, ...(event.deliveryMode ? { deliveryMode: event.deliveryMode === 'buffered' ? 'buffered' as const : undefined } : {}) }
+      return { ...next, usage: event.message.usage ?? next.usage,
+        ...(next.billing?.reference ? { billing: { ...next.billing, reference: { ...next.billing.reference,
+          requestId: safeRequestId(event.gatewayRequestId), generationId: safeGenerationId(event.message.id) } } } : {}),
+        ...(event.deliveryMode ? { deliveryMode: event.deliveryMode === 'buffered' ? 'buffered' as const : undefined } : {}) }
     case 'content_block_start': {
       blockIndexes.delete(event.index)
       const block = toReplyBlock(event.content_block, now)
