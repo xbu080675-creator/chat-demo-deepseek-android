@@ -123,7 +123,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class ChatDemoBarsPlugin extends Plugin {
   public static void apply(Activity activity, boolean dark) {
     Window window = activity.getWindow();
-    int color = dark ? Color.rgb(23, 29, 42) : Color.rgb(238, 243, 251);
+    int color = dark ? Color.rgb(25, 29, 37) : Color.rgb(248, 249, 252);
     window.setStatusBarColor(color);
     window.setNavigationBarColor(color);
     WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
