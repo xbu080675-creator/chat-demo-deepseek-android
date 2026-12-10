@@ -28,6 +28,9 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
     if (kind === 'upload') {
       return { text: message || translate('uploadFileStatusFailed') }
     }
+    if (kind === 'interrupted') {
+      return { text: message || translate('commonNetworkErrorToast') }
+    }
     if (kind === 'network') {
       return { text: /^(DNS|TLS|TIMEOUT|CONNECT|IO|STREAM_CLOSED) · POST \/(chat\/completions|messages) · /.test(message) ? message : translate('commonNetworkErrorToast') }
     }
