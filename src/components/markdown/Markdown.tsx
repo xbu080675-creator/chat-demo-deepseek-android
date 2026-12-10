@@ -16,6 +16,7 @@ type MarkdownProps = {
   loading: boolean
   cacheKey: string
   className?: string
+  article?: boolean
   disableLink: boolean
   sources?: Source[]
   finishImmediately?: boolean
@@ -33,6 +34,7 @@ const MarkdownContent = memo(function MarkdownContent({
   loading,
   cacheKey,
   className,
+  article = false,
   disableLink,
   sources,
   finishImmediately = false,
@@ -53,7 +55,7 @@ const MarkdownContent = memo(function MarkdownContent({
   return ast ? (
     <MarkdownAstRenderer
       key={cacheKey}
-      className={className}
+      className={[className, article ? 'ds-article-output' : ''].filter(Boolean).join(' ')}
       ast={ast}
       loading={loading || visibleMarkdown !== content}
       onUpdate={scrollToBottom}
