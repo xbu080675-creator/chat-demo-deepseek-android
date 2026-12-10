@@ -8,7 +8,12 @@ type MathHtmlResult =
 /** Render only the current formula. A partial/invalid formula must never
  * display an earlier formula from a reused React component. */
 const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
-  const [katex, setKatex] = useState<Katex | null>(null)
+  const [katex, setKatex] = useState<Katex | null>(() => {
+    const renderer = ensureKatex()
+    // Attach a rejection handler immediately; the effect handles the result.
+    if (renderer instanceof Promise) { void renderer.catch(() => {}); return null }
+    return renderer
+  })
   useEffect(() => {
     let active = true
     Promise.resolve(ensureKatex()).then(
@@ -17,7 +22,7 @@ const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
     )
     return () => { active = false }
   }, [])
-  return useMemo(() => {
+  return useMemo<MathHtmlResult>(() => {
     if (!katex) return { html: input, renderMode: 'fallback' }
     try {
       // Preserve the complete KaTeX-generated wrapper and MathML accessibility.
