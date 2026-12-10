@@ -1,7 +1,7 @@
 import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
@@ -59,29 +59,43 @@ export const AssistantMessage = memo(function AssistantMessage({
   if (live.current.id !== message.id) live.current = { id: message.id, seen: streaming }
   else if (streaming) live.current.seen = true
   const [stepPlayback, setStepPlayback] = useState<{
-    id: string; open: boolean; skip: boolean; done: Record<string, string>
-  }>(() => ({ id: message.id, open: true, skip: false, done: {} }))
-  const currentPlayback = stepPlayback.id === message.id ? stepPlayback : { id: message.id, open: true, skip: false, done: {} as Record<string, string> }
+    id: string; open: boolean; skip: boolean; skipAll: boolean; done: Record<string, string>
+  }>(() => ({ id: message.id, open: true, skip: false, skipAll: false, done: {} }))
+  const currentPlayback = stepPlayback.id === message.id ? stepPlayback : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
   const onStepComplete = useCallback((key: string, text: string) => {
     setStepPlayback(previous => {
-      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, done: {} as Record<string, string> }
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
       return state.done[key] === text ? state : { ...state, done: { ...state.done, [key]: text } }
     })
   }, [message.id])
   const onOpenChange = useCallback((open: boolean) => {
     setStepPlayback(previous => {
-      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, done: {} as Record<string, string> }
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
       return { ...state, open, skip: state.skip || !open }
     })
   }, [message.id])
-  const finishImmediately = message.status === 'stopped' || message.status === 'error'
+  const skipAnimation = useCallback(() => {
+    setStepPlayback(previous => {
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
+      return { ...state, skip: true, skipAll: true }
+    })
+  }, [message.id])
+  const answerMarkdown = answer?.markdown ?? ''
+  const onAnswerComplete = useCallback(() => onStepComplete('$answer', answerMarkdown), [onStepComplete, answerMarkdown])
+  const interrupted = message.status === 'stopped' || message.status === 'error'
+  const finishImmediately = interrupted || currentPlayback.skipAll
   const animateReply = live.current.seen && !finishImmediately
-  const waitingForPlayback = !!answer && animateReply && !currentPlayback.skip &&
+  const hasPendingSteps = animateReply && !currentPlayback.skip &&
     view.steps.some(step => {
       if (step.type !== 'thinking' && step.type !== 'text') return false
       const text = getStepPlaybackText(step)
       return !!text && currentPlayback.done[step.key] !== text
     })
+  const waitingForPlayback = !!answer && hasPendingSteps
+  const hasPendingAnswer = animateReply && !!answerMarkdown && currentPlayback.done['$answer'] !== answerMarkdown
+  const playing = !refused && (hasPendingSteps || hasPendingAnswer)
+  const waitingForContent = streaming && !view.answer && view.steps.length === 0
+  const buffered = message.deliveryMode === 'buffered'
   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
     .filter(Boolean)
     .join('\n\n')
@@ -90,7 +104,17 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   return (
     <div className={styles.message}>
-      {message.deliveryMode === 'buffered' ? <div role="status" className={styles.deliveryNotice}>{zh ? (streaming && message.status === 'pending' ? '兼容模式 · 等待完整回复（非实时流式）' : '兼容模式 · 完整回复的本地逐步显示（非实时流式）') : (streaming && message.status === 'pending' ? 'Compatibility · Waiting for complete response (not live)' : 'Compatibility · Local playback of complete response (not live)')}</div> : null}
+      {buffered || waitingForContent ? (
+        <div className={styles.deliveryNotice}>
+          {waitingForContent ? (
+            <WaitingStatus startedAt={message.createdAt} buffered={buffered} zh={zh} />
+          ) : buffered ? (
+            interrupted ? (zh ? '兼容模式 · 请求已中止或失败' : 'Compatibility · Request stopped or failed') :
+              playing ? (zh ? '兼容模式 · 完整回复已接收，正在本地播放（非实时流式）' : 'Compatibility · Complete response received, local playback (not live)') :
+                (zh ? '兼容模式 · 完整回复（非实时流式）' : 'Compatibility · Complete response (not live)')
+          ) : null}
+        </div>
+      ) : null}
       {refused ? null : (
         <ReplyArea
           message={message}
@@ -112,6 +136,8 @@ export const AssistantMessage = memo(function AssistantMessage({
           loading={streaming}
           finishImmediately={finishImmediately}
           animateOnMount={animateReply}
+          playbackWindowMs={buffered ? Math.min(2500, Math.max(700, answerMarkdown.length * 24)) : undefined}
+          onPlaybackComplete={animateReply ? onAnswerComplete : undefined}
           cacheKey={message.id}
           disableLink={false}
           sources={view.sources}
@@ -179,7 +205,14 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
-      {streaming || waitingForPlayback ? null : (
+      {playing ? (
+        <div className={styles.playbackActions}>
+          <Button size="s" variant="outlined" onClick={skipAnimation}>
+            {zh ? '跳过动画' : 'Skip animation'}
+          </Button>
+        </div>
+      ) : null}
+      {streaming || playing ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
@@ -217,3 +250,16 @@ export const AssistantMessage = memo(function AssistantMessage({
     </div>
   )
 })
+
+/** Elapsed waiting time, not an estimate of model completion. */
+const WaitingStatus = ({ startedAt, buffered, zh }: { startedAt: number; buffered: boolean; zh: boolean }) => {
+  const elapsed = () => Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+  const [seconds, setSeconds] = useState(elapsed)
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))), 1000)
+    return () => clearInterval(timer)
+  }, [startedAt])
+  return <span>{zh
+    ? (buffered ? '兼容模式 · 等待服务端返回完整回复（非实时流式）' : '等待服务端返回内容') + ' · 已等待 ' + seconds + ' 秒'
+    : (buffered ? 'Compatibility · Waiting for complete response (not live)' : 'Waiting for server response') + ' · ' + seconds + 's elapsed'}</span>
+}
