@@ -1034,7 +1034,15 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         const latestReminder = prepared.prefix
           ? prepared.prefix.latestReminder
           : createLatestReminder(useSettings.getState())
-        reply = { ...reply, latestReminder }
+        const settings = useSettings.getState()
+        const requestedModel = initial.model ?? currentModel()
+        const prices = settings.provider.prices
+        const pricing = prices && Object.hasOwn(prices, requestedModel) ? prices[requestedModel] : undefined
+        reply = { ...reply, latestReminder, billing: {
+          profileName: settings.profiles.find(p => p.id === settings.activeProfileId)?.name ?? '',
+          protocol: settings.provider.mode,
+          pricing: pricing ? { ...pricing } : undefined,
+        } }
         updateReply(sessionId, reply)
         persist(sessionId)
         const messages = toRequestMessages(
