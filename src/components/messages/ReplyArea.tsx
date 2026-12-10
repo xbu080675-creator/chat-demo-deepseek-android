@@ -1,3 +1,4 @@
+import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { memo, useEffect, useId, useState, type ReactNode } from 'react'
@@ -64,6 +65,7 @@ export const ReplyArea = memo(function ReplyArea({
   hasResponse: boolean
 }) {
   useTranslate()
+  const zh = useSettings(state => state.locale === 'zh-CN')
   const [open, setOpen] = useState(true)
   const stepsId = useId()
   const hasSteps = view.steps.length > 0
@@ -84,7 +86,7 @@ export const ReplyArea = memo(function ReplyArea({
   }
   // 未记录请求开关时，按是否有思考内容显示标题。
   const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
-  const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
+  const title = thinking ? (message.deliveryMode === 'buffered' ? (zh ? '思考摘要 / 内容（本地回放）' : 'Reasoning content (local playback)') : getAreaTitle(view, streaming, Date.now(), hasResponse)) : null
   const stopped = !streaming && !hasResponse
   return (
     <div className={styles.area}>
