@@ -20,6 +20,7 @@ type MarkdownProps = {
   sources?: Source[]
   finishImmediately?: boolean
   animateOnMount?: boolean
+  playbackWindowMs?: number
   onPlaybackComplete?: () => void
 }
 
@@ -36,10 +37,11 @@ const MarkdownContent = memo(function MarkdownContent({
   sources,
   finishImmediately = false,
   animateOnMount = false,
+  playbackWindowMs,
   onPlaybackComplete,
 }: MarkdownProps) {
   const scrollToBottom = useScrollToBottom()
-  const visibleMarkdown = useThrottleMarkdownRender(content, loading, finishImmediately, animateOnMount)
+  const visibleMarkdown = useThrottleMarkdownRender(content, loading, finishImmediately, animateOnMount, playbackWindowMs)
   // Notify only after React commits the complete visible text, not when the network ends.
   useLayoutEffect(() => {
     if (visibleMarkdown === content) onPlaybackComplete?.()
