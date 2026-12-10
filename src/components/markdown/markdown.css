@@ -220,40 +220,38 @@
   }
 }
 
-.ds-markdown-math.katex-display {
+.ds-markdown-math {
   display: block;
-  text-align: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 6px 4px;
   overscroll-behavior-x: contain;
+  padding: 6px 2px;
+  margin: 16px 0;
 }
-.ds-markdown-math > .katex-display {
+.ds-math-track {
+  display: block;
   width: max-content;
   min-width: 100%;
-  margin: 0;
   text-align: center;
 }
-.ds-markdown-math .katex { white-space: nowrap; }
-.ds-markdown .ds-math-fallback {
+.ds-math-track > .katex-display {
+  margin: 0;
+  white-space: nowrap;
+}
+.ds-markdown-math:focus-visible {
+  outline: 1px solid var(--dsw-alias-brand-text);
+  outline-offset: -1px;
+}
+.ds-math-fallback {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--ds-font-family-code);
 }
-
-.ds-markdown > * .ds-markdown-math {
-  margin: 16px 0;
-}
-
-.ds-markdown > * .ds-markdown-math:first-child {
-  margin-top: 0;
-}
-
-.ds-markdown > * .ds-markdown-math:last-child {
-  margin-bottom: 0;
-}
+.ds-inline-math { display: inline; }
+.ds-markdown-math > .ds-math-fallback { display: block; }
 
 .ds-markdown li > .ds-markdown-paragraph {
   margin: 8px 0;
@@ -392,4 +390,57 @@
   padding: 16px;
   color: var(--dsw-alias-label-secondary);
   font-size: 14px;
+}
+
+/* Article-style answer presentation, shared by chat and the fullscreen reader.
+   The compact reasoning area and other Markdown surfaces retain their styles. */
+.ds-markdown.ds-article-output {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  --article-gap: 18px;
+}
+.ds-article-output .ds-markdown-paragraph {
+  margin-block: var(--article-gap);
+  line-height: inherit;
+}
+.ds-article-output h1,
+.ds-article-output h2,
+.ds-article-output h3,
+.ds-article-output h4,
+.ds-article-output h5,
+.ds-article-output h6 {
+  font-family: inherit;
+  font-weight: 650;
+  line-height: 1.42;
+  margin: 1.45em 0 .65em;
+}
+.ds-article-output h1 { font-size: 1.65em; }
+.ds-article-output h2 { font-size: 1.42em; }
+.ds-article-output h3 { font-size: 1.24em; }
+.ds-article-output h4 { font-size: 1.12em; }
+.ds-article-output h5, .ds-article-output h6 { font-size: 1em; }
+.ds-article-output ul, .ds-article-output ol { margin-block: 14px; }
+.ds-article-output li + li { margin-top: 7px; }
+.ds-article-output li > .ds-markdown-paragraph { margin-block: 6px; }
+.ds-article-output .ds-markdown-math {
+  margin: 22px 0;
+  padding: 10px 2px;
+  font-size: 1.13em;
+  line-height: normal;
+}
+.ds-article-output .ds-inline-math > .katex { font-size: 1.05em; }
+.ds-article-output .ds-markdown-paragraph > .ds-markdown-math { margin-block: 16px; }
+.ds-article-output .md-code-block,
+.ds-article-output .markdown-table-wrapper { min-width: 0; max-width: 100%; margin-block: 20px; }
+.ds-article-output .markdown-table-wrapper { overscroll-behavior-x: contain; }
+.ds-article-output blockquote { margin-block: 18px; }
+.ds-article-output hr { margin-block: 26px; }
+.ds-article-output.ds-article-reader { max-width: 760px; width: 100%; margin-inline: auto; }
+@media (max-width: 767px) {
+  .ds-markdown.ds-article-output { --article-gap: 17px; }
+  .ds-article-output h1 { font-size: 1.5em; }
+  .ds-article-output h2 { font-size: 1.35em; }
+  .ds-article-output .ds-markdown-math { margin-block: 20px; padding-block: 9px; }
 }
