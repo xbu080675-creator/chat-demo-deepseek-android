@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useSettings } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
 import {
   buildMessageVersions,
@@ -43,9 +44,24 @@ export const MessageList = ({
   footer: React.ReactNode
 }) => {
   const isMobile = useIsMobile()
+  const zh = useSettings(state => state.locale === 'zh-CN')
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const stickyRef = useRef(true)
+  const [following, setFollowingState] = useState(true)
+  const interactionRef = useRef(false)
+  const followFrame = useRef<number | null>(null)
+  const cancelFollow = useCallback(() => {
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current)
+    followFrame.current = null
+  }, [])
+  const setFollowing = useCallback((value: boolean) => {
+    if (stickyRef.current !== value) {
+      stickyRef.current = value
+      setFollowingState(value)
+    }
+    if (!value) cancelFollow()
+  }, [cancelFollow])
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
   const messages = getVisibleMessages(session)
@@ -60,13 +76,24 @@ export const MessageList = ({
     setPreviousVersions(versions)
   }
   const lastMessageId = messages.at(-1)?.id
+  // Layout and Markdown updates share one scheduled follow operation.
+  // Never write scrollTop while a hand, wheel or scrollbar owns the viewport.
   const scrollToBottom = useCallback(() => {
-    const el = scrollRef.current
-    if (el && stickyRef.current) {
-      el.scrollTop = el.scrollHeight
+    if (!stickyRef.current || interactionRef.current || followFrame.current !== null) return
+    followFrame.current = requestAnimationFrame(() => {
+      followFrame.current = null
+      const el = scrollRef.current
+      if (!el || !stickyRef.current || interactionRef.current) return
+      const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
+      if (Math.abs(el.scrollTop - bottom) > 1) el.scrollTop = bottom
       scrollTopRef.current = el.scrollTop
-    }
+    })
   }, [])
+  const jumpToBottom = useCallback(() => {
+    interactionRef.current = false
+    setFollowing(true)
+    scrollToBottom()
+  }, [setFollowing, scrollToBottom])
 
   // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态。
   useLayoutEffect(() => {
@@ -92,12 +119,14 @@ export const MessageList = ({
       if (switcher) {
         scroll.scrollTop += switcher.getBoundingClientRect().top - anchor.top
       }
+      scrollTopRef.current = scroll.scrollTop
       restoreScrollRef.current = null
       return
     }
-    stickyRef.current = true
+    interactionRef.current = false
+    setFollowing(true)
     scrollToBottom()
-  }, [session.id, lastMessageId, scrollToBottom])
+  }, [session.id, lastMessageId, scrollToBottom, setFollowing])
 
   useEffect(closeSearchPanel, [session.id, lastMessageId])
 
@@ -107,44 +136,150 @@ export const MessageList = ({
         return
       }
       restoreScrollRef.current = { messageId, top: anchorTop }
-      stickyRef.current = false
+      setFollowing(false)
       closeSearchPanel()
       selectMessageVersion(session.id, messageId)
     },
-    [session.id, streaming]
+    [session.id, streaming, setFollowing]
   )
 
-  // 跨移动端断点时切换滚动层，并保持输入框及当前阅读位置。
+  // Pause before native scrolling starts, then keep the pause through
+  // inertial scrolling. Returning towards the bottom may re-enable follow,
+  // but layout changes alone never do so.
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (!el) {
-      return
+    if (!el) return
+    if (stickyRef.current) scrollToBottom()
+    else el.scrollTop = scrollTopRef.current
+    scrollTopRef.current = el.scrollTop
+
+    let touching = false
+    let dragging = false
+    let lastX = 0
+    let lastY = 0
+    let direction = 0
+    let moved = false
+    let settleTimer: ReturnType<typeof setTimeout> | null = null
+    const nearBottom = () => el.scrollHeight - el.scrollTop - el.clientHeight <= STICKY_THRESHOLD
+    const clearSettle = () => {
+      if (settleTimer !== null) clearTimeout(settleTimer)
+      settleTimer = null
     }
-    if (stickyRef.current) {
-      scrollToBottom()
-    } else {
-      el.scrollTop = scrollTopRef.current
+    const begin = () => {
+      clearSettle()
+      if (!interactionRef.current) { direction = 0; moved = false }
+      interactionRef.current = true
+      cancelFollow()
+    }
+    const settle = () => {
+      clearSettle()
+      if (touching || dragging) return
+      settleTimer = setTimeout(() => {
+        settleTimer = null
+        if (!interactionRef.current) return
+        interactionRef.current = false
+        if (moved && direction > 0 && nearBottom()) setFollowing(true)
+        if (stickyRef.current) scrollToBottom()
+      }, 200)
+    }
+    const pause = (towardBottom: number) => {
+      moved = true
+      direction = towardBottom
+      setFollowing(false)
+    }
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0]
+      if (!touch) return
+      begin()
+      touching = true
+      lastX = touch.clientX
+      lastY = touch.clientY
+    }
+    const onTouchMove = (event: TouchEvent) => {
+      const touch = event.touches[0]
+      if (!touch || !touching) return
+      const dy = touch.clientY - lastY
+      const dx = touch.clientX - lastX
+      if (Math.abs(dy) >= 5 && Math.abs(dy) >= Math.abs(dx)) {
+        pause(dy < 0 ? 1 : -1)
+        lastX = touch.clientX
+        lastY = touch.clientY
+      }
+    }
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length) return
+      touching = false
+      settle()
+    }
+    const onWheel = (event: WheelEvent) => {
+      if (!event.deltaY || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return
+      begin()
+      pause(event.deltaY > 0 ? 1 : -1)
+      settle()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === 'touch' || event.target !== el) return
+      begin()
+      dragging = true
+    }
+    const onPointerUp = () => {
+      if (!dragging) return
+      dragging = false
+      settle()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input,textarea,select,[contenteditable=true],button,a')) return
+      const up = ['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)
+      const down = ['ArrowDown', 'PageDown', 'End'].includes(event.key) || (event.key === ' ' && !event.shiftKey)
+      if (!up && !down) return
+      begin()
+      pause(down ? 1 : -1)
+      settle()
     }
     const onScroll = () => {
-      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_THRESHOLD
-      // 仅在用户向上滚动时停止跟随底部，布局或内容增高时保持跟随状态。
-      if (nearBottom) {
-        stickyRef.current = true
-      } else if (el.scrollTop < scrollTopRef.current) {
-        stickyRef.current = false
-      }
+      const delta = el.scrollTop - scrollTopRef.current
       scrollTopRef.current = el.scrollTop
+      if (!interactionRef.current) return
+      // Touch/wheel direction is authoritative; scrollTop can also change
+      // because of reflow. Only a scrollbar drag needs scroll-based direction.
+      if (dragging && Math.abs(delta) > 1) pause(delta > 0 ? 1 : -1)
+      settle()
     }
-    el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
-  }, [isMobile, scrollToBottom])
+    const passive = { passive: true } as const
+    el.addEventListener('touchstart', onTouchStart, passive)
+    el.addEventListener('touchmove', onTouchMove, passive)
+    el.addEventListener('touchend', onTouchEnd, passive)
+    el.addEventListener('touchcancel', onTouchEnd, passive)
+    el.addEventListener('wheel', onWheel, passive)
+    el.addEventListener('pointerdown', onPointerDown, passive)
+    window.addEventListener('pointerup', onPointerUp, passive)
+    window.addEventListener('pointercancel', onPointerUp, passive)
+    el.addEventListener('keydown', onKeyDown)
+    el.addEventListener('scroll', onScroll, passive)
+    return () => {
+      clearSettle()
+      cancelFollow()
+      interactionRef.current = false
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
+      el.removeEventListener('keydown', onKeyDown)
+      el.removeEventListener('scroll', onScroll)
+    }
+  }, [isMobile, scrollToBottom, setFollowing, cancelFollow])
 
   const lastIndex = messages.length - 1
   const uploadRetryId = getUploadRetryId(messages, streaming)
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
-      <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
-        <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
+      <div ref={isMobile ? undefined : scrollRef} className={styles.container + (!isMobile && following ? ' ' + styles.following : '')}>
+        <div ref={isMobile ? scrollRef : undefined} className={styles.scroll + (isMobile && following ? ' ' + styles.following : '')}>
           <div ref={contentRef} className={styles.column}>
             {messages.map((message, index) =>
               message.role === 'user' ? (
@@ -173,6 +308,14 @@ export const MessageList = ({
               )
             )}
           </div>
+          {!following ? (
+            <div className={styles.jumpLayer}>
+              <button type="button" className={styles.jumpButton} onClick={jumpToBottom}
+                aria-label={zh ? '回到最新消息' : 'Jump to latest message'}>
+                <span aria-hidden="true">↓</span> {zh ? '回到最新' : 'Latest'}
+              </button>
+            </div>
+          ) : null}
         </div>
         {footer}
       </div>
