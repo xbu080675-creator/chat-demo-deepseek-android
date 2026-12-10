@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from 'react'
 
+import { useOverlayBack, useSwipeDismiss } from '../../app/overlays.js'
+
 /** 浮层与视口边缘的最小间距 */
 export const VIEWPORT_PADDING = 8
 
@@ -210,6 +212,13 @@ export const useDismiss = (
   onDismissRef.current = onDismiss
   const refsRef = useRef(refs)
   refsRef.current = refs
+  useOverlayBack(open, onDismiss, 200)
+  const floating = refs[1] ?? refs[0]!
+  useSwipeDismiss(floating, open, () => {
+    const anchor = refsRef.current[0]?.current?.getBoundingClientRect()
+    const panel = floating.current?.getBoundingClientRect()
+    return anchor && panel && panel.top < anchor.top ? 'down' : 'up'
+  }, onDismiss)
 
   useEffect(() => {
     if (!open) {
