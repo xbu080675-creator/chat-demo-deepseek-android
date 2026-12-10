@@ -10,10 +10,10 @@ const failure = (error: unknown): NativeFailure => {
   const raw = typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : ''
   const status = /^HTTP_(\d{3})$/.exec(raw)?.[1]
   if (status) return { kind: 'http', code: 'HTTP_' + status, status: Number(status) }
-  if (['INVALID_URL', 'INVALID_KEY', 'INVALID_BODY', 'REQUEST_TOO_LARGE', 'TOO_MANY_STREAMS', 'BRIDGE_UNAVAILABLE'].includes(raw)) {
+  if (['INVALID_URL', 'INVALID_KEY', 'INVALID_BODY', 'REQUEST_TOO_LARGE', 'TOO_MANY_STREAMS', 'BRIDGE_UNAVAILABLE', 'BACKGROUND_START_FAILED'].includes(raw)) {
     return { kind: 'protocol', code: raw }
   }
-  return { kind: 'network', code: ['DNS', 'TLS', 'TIMEOUT', 'CONNECT', 'IO', 'STREAM_CLOSED'].includes(raw) ? raw : 'IO' }
+  return { kind: 'network', code: ['DNS', 'TLS', 'TIMEOUT', 'CONNECT', 'IO', 'STREAM_CLOSED', 'BACKGROUND_STOPPED', 'BUFFER_LIMIT'].includes(raw) ? raw : 'IO' }
 }
 
 export async function nativeChatRequest(

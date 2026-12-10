@@ -18,6 +18,8 @@ import java.net.UnknownHostException;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,6 +41,8 @@ public class ChatDemoChatPlugin extends Plugin {
   private static final int MAX_REQUEST = 64 * 1024 * 1024;
   private final ConcurrentHashMap<String, Stream> streams = new ConcurrentHashMap<>();
   private final ExecutorService io = Executors.newFixedThreadPool(MAX_STREAMS);
+  private final ExecutorService readers = Executors.newFixedThreadPool(MAX_STREAMS);
+  private static final int MAX_PENDING = 8 * 1024 * 1024;
   private final AtomicBoolean destroyed = new AtomicBoolean();
   private final OkHttpClient client = new OkHttpClient.Builder()
       .connectTimeout(30, TimeUnit.SECONDS).readTimeout(300, TimeUnit.SECONDS)
@@ -49,17 +53,49 @@ public class ChatDemoChatPlugin extends Plugin {
     final Call call;
     final AtomicBoolean closed = new AtomicBoolean();
     final AtomicBoolean reading = new AtomicBoolean();
-    volatile Response response;
-    volatile InputStream input;
+    final ArrayDeque<byte[]> pending = new ArrayDeque<>();
+    int pendingBytes;
+    boolean finished;
+    String terminalError;
+    volatile String forcedError;
     Stream(Call call) { this.call = call; }
-    void cancel() {
-      if (closed.compareAndSet(false, true)) call.cancel();
+
+    synchronized boolean append(byte[] data) {
+      if (closed.get() || forcedError != null) return false;
+      if (pendingBytes + data.length > MAX_PENDING) {
+        forcedError = "BUFFER_LIMIT";
+        return false;
+      }
+      pending.add(data);
+      pendingBytes += data.length;
+      notifyAll();
+      return true;
     }
-    synchronized void release() {
-      Response res = response;
-      response = null;
-      input = null;
-      if (res != null) try { res.close(); } catch (RuntimeException ignored) {}
+
+    synchronized void complete(String error) {
+      if (finished) return;
+      finished = true;
+      terminalError = error;
+      notifyAll();
+    }
+
+    void interrupt(String error) {
+      synchronized (this) {
+        if (finished || closed.get()) return;
+        forcedError = error;
+      }
+      call.cancel();
+    }
+
+    void cancel() {
+      if (closed.compareAndSet(false, true)) {
+        synchronized (this) {
+          pending.clear();
+          pendingBytes = 0;
+          notifyAll();
+        }
+        call.cancel();
+      }
     }
   }
 
@@ -74,14 +110,7 @@ public class ChatDemoChatPlugin extends Plugin {
   private void dispose(String id, Stream stream) {
     streams.remove(id, stream);
     stream.cancel();
-    stream.release();
-  }
-  private void submit(PluginCall call, String id, Stream stream, Runnable task) {
-    try { io.execute(task); }
-    catch (RejectedExecutionException error) {
-      dispose(id, stream);
-      call.reject("STREAM_CLOSED");
-    }
+    GenerationForegroundService.finish(id);
   }
 
   @PluginMethod public void openStream(PluginCall call) {
@@ -122,71 +151,107 @@ public class ChatDemoChatPlugin extends Plugin {
         stream.cancel(); call.reject("TOO_MANY_STREAMS"); return;
       }
     }
-    submit(call, id, stream, () -> {
-      try {
-        Response response = stream.call.execute();
-        synchronized (stream) {
-          stream.response = response;
+    if (!GenerationForegroundService.begin(getContext().getApplicationContext(), id,
+        () -> stream.interrupt("BACKGROUND_STOPPED"))) {
+      dispose(id, stream);
+      call.reject("BACKGROUND_START_FAILED");
+      return;
+    }
+
+    // The native worker continuously drains the response, even while JS is paused.
+    // JS pulls only from a bounded queue; never controls the network read loop.
+    try {
+      io.execute(() -> {
+        boolean opened = false;
+        String failure = null;
+        try (Response response = stream.call.execute()) {
           if (stream.closed.get()) throw new IOException();
           if (!response.isSuccessful()) {
-            int status = response.code();
-            dispose(id, stream);
-            call.reject("HTTP_" + status); return;
+            failure = "HTTP_" + response.code();
+            call.reject(failure);
+            return;
           }
           ResponseBody responseBody = response.body();
           if (responseBody == null) throw new IOException();
-          stream.input = responseBody.byteStream();
+          JSObject result = new JSObject();
+          result.put("contentType", response.header("Content-Type", ""));
+          opened = true;
+          call.resolve(result);
+          InputStream input = responseBody.byteStream();
+          byte[] buffer = new byte[8192];
+          int length;
+          while (!stream.closed.get() && stream.forcedError == null && (length = input.read(buffer)) != -1) {
+            if (length == 0) continue;
+            if (!stream.append(Arrays.copyOf(buffer, length))) break;
+          }
+          if (stream.forcedError != null) failure = stream.forcedError;
+          else if (stream.closed.get()) failure = "STREAM_CLOSED";
+        } catch (Exception error) {
+          failure = stream.forcedError != null ? stream.forcedError :
+              stream.closed.get() ? "STREAM_CLOSED" : errorCode(error);
+          if (!opened) call.reject(failure);
+        } finally {
+          stream.complete(failure);
+          GenerationForegroundService.finish(id);
+          if (!opened) dispose(id, stream);
         }
-        JSObject result = new JSObject();
-        result.put("contentType", response.header("Content-Type", ""));
-        call.resolve(result);
-      } catch (Exception error) {
-        String code = stream.closed.get() ? "STREAM_CLOSED" : errorCode(error);
-        dispose(id, stream);
-        call.reject(code);
-      }
-    });
+      });
+    } catch (RejectedExecutionException error) {
+      dispose(id, stream);
+      call.reject("STREAM_CLOSED");
+    }
   }
 
   @PluginMethod public void readStream(PluginCall call) {
     String id = call.getString("id", "");
     Stream stream = streams.get(id);
-    if (stream == null || stream.closed.get() || stream.input == null) { call.reject("STREAM_CLOSED"); return; }
+    if (stream == null || stream.closed.get()) { call.reject("STREAM_CLOSED"); return; }
     if (!stream.reading.compareAndSet(false, true)) { call.reject("IO"); return; }
-    submit(call, id, stream, () -> {
-      try {
-        InputStream input = stream.input;
-        if (input == null || stream.closed.get()) throw new IOException();
-        byte[] bytes = new byte[8192];
-        int length;
-        do { length = input.read(bytes); } while (length == 0 && !stream.closed.get());
-        if (stream.closed.get()) throw new IOException();
-        JSObject result = new JSObject();
-        if (length < 0) {
-          dispose(id, stream);
-          result.put("done", true);
-        } else {
-          result.put("done", false);
-          result.put("data", Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP));
+    try {
+      readers.execute(() -> {
+        byte[] data = null;
+        String failure = null;
+        boolean done = false;
+        try {
+          synchronized (stream) {
+            while (stream.pending.isEmpty() && !stream.finished && !stream.closed.get()) stream.wait();
+            if (stream.closed.get()) failure = "STREAM_CLOSED";
+            else if (!stream.pending.isEmpty()) {
+              data = stream.pending.remove();
+              stream.pendingBytes -= data.length;
+            } else {
+              failure = stream.terminalError;
+              done = true;
+            }
+          }
+        } catch (InterruptedException error) {
+          Thread.currentThread().interrupt();
+          failure = "STREAM_CLOSED";
+        } finally {
+          stream.reading.set(false);
         }
-        stream.reading.set(false);
+        if (failure != null) {
+          dispose(id, stream);
+          call.reject(failure);
+          return;
+        }
+        JSObject result = new JSObject();
+        result.put("done", done);
+        if (done) dispose(id, stream);
+        else if (data != null) result.put("data", Base64.encodeToString(data, Base64.NO_WRAP));
         call.resolve(result);
-      } catch (Exception error) {
-        String code = stream.closed.get() ? "STREAM_CLOSED" : errorCode(error);
-        stream.reading.set(false);
-        dispose(id, stream);
-        call.reject(code);
-      }
-    });
+      });
+    } catch (RejectedExecutionException error) {
+      stream.reading.set(false);
+      dispose(id, stream);
+      call.reject("STREAM_CLOSED");
+    }
   }
 
   @PluginMethod public void closeStream(PluginCall call) {
-    Stream stream = streams.remove(call.getString("id", ""));
-    if (stream != null) {
-      stream.cancel();
-      try { io.execute(stream::release); }
-      catch (RejectedExecutionException ignored) { stream.release(); }
-    }
+    String id = call.getString("id", "");
+    Stream stream = streams.get(id);
+    if (stream != null) dispose(id, stream);
     call.resolve();
   }
 
@@ -211,13 +276,13 @@ public class ChatDemoChatPlugin extends Plugin {
   @Override protected void handleOnDestroy() {
     destroyed.set(true);
     synchronized (streams) {
-      for (Stream stream : streams.values()) {
-        stream.cancel();
-        try { io.execute(stream::release); }
-        catch (RejectedExecutionException ignored) { stream.release(); }
+      for (String id : streams.keySet()) {
+        Stream stream = streams.get(id);
+        if (stream != null) dispose(id, stream);
       }
       streams.clear();
       io.shutdown();
+      readers.shutdown();
     }
     client.connectionPool().evictAll();
     super.handleOnDestroy();
