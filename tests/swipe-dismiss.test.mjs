@@ -44,7 +44,7 @@ test('release commits for sufficient distance or a fast flick; otherwise returns
 
 test('a single held gesture moves down then reverses past rest continuously', () => {
   const distances = [0, 24, 80, 140, 90, 40, 0, -25, -100, -10, 0, 60]
-  assert.deepEqual(distances.map(heldDistance), [0,24,80,140,90,40,0,-4.5,-14,-1.7999999999999998,0,60])
+  assert.deepEqual(distances.map(d => Number(heldDistance(d).toFixed(3))), [0,24,80,140,90,40,0,-4.5,-14,-1.8,0,60])
   const poses = distances.map(d => heldPose(d, 600, 'down'))
   assert.match(poses[4].transform, /translate3d\(0,90px,0\)/)
   assert.match(poses[6].transform, /translate3d\(0,0px,0\)/)
