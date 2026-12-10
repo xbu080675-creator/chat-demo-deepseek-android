@@ -45,6 +45,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onSelectVersion: SelectMessageVersion
 }) {
   const t = useTranslate()
+  const zh = useSettings(state => state.locale === 'zh-CN')
   const canUsePrefill = useSettings(state => state.provider.mode === 'deepseek')
   const view = useReplyView(message, streaming)
   const panelEntry = useSearchPanel((state) => state.entry)
@@ -60,6 +61,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   return (
     <div className={styles.message}>
+      {message.deliveryMode === 'buffered' ? <div role="status" className={styles.deliveryNotice}>{zh ? (streaming && message.status === 'pending' ? '兼容模式 · 等待完整回复（非实时流式）' : '兼容模式 · 完整回复的本地逐步显示（非实时流式）') : (streaming && message.status === 'pending' ? 'Compatibility · Waiting for complete response (not live)' : 'Compatibility · Local playback of complete response (not live)')}</div> : null}
       {refused ? null : (
         <ReplyArea
           message={message}
