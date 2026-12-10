@@ -344,3 +344,14 @@
 
 .wrapper { border-radius: 26px; box-shadow: var(--soft-raised); }
 .wrapper:focus-within { border-color: var(--dsw-alias-brand-primary); }
+
+
+.wrapper { border-radius: 34px; background: var(--jelly-solid); border: 1px solid var(--jelly-edge); box-shadow: var(--jelly-reflection); }
+@supports (backdrop-filter: blur(10px)) { .wrapper { background: var(--jelly-material); backdrop-filter: blur(14px) saturate(1.16); } }
+.toggle { background: var(--jelly-control); border-color: var(--jelly-edge); box-shadow: var(--jelly-reflection); }
+.toggle.selected { background: var(--jelly-selected); color: var(--jelly-accent-ink); box-shadow: var(--jelly-pressed); }
+.sendButton { background: var(--jelly-accent); box-shadow: var(--jelly-accent-shadow); }
+@media (prefers-reduced-motion: no-preference) {
+  .toggle, .sendButton { transition: transform 260ms var(--jelly-spring), box-shadow 150ms ease, opacity 150ms ease; }
+  .toggle:active:not(:disabled), .sendButton:active:not(.disabled) { transform: scale(1.03,.92); box-shadow: var(--jelly-pressed); }
+}
