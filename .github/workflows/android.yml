@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [main, 'integration/harness-android']
     paths:
       - '.github/workflows/android.yml'
       - 'src/**'
@@ -115,7 +115,10 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         shell: bash
         run: |
-          if [[ -n "$ANDROID_SIGNING_BUNDLE" ]]; then
+          if [[ "$GITHUB_REF" != 'refs/heads/main' ]]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo 'Integration compile only; do not install or publish'
+          elif [[ -n "$ANDROID_SIGNING_BUNDLE" ]]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo 'Missing ANDROID_SIGNING_BUNDLE; refusing to produce an APK with a temporary signature'
@@ -131,8 +134,8 @@ jobs:
           if [[ "$SIGNED" == 'true' ]]; then
             ./gradlew --no-daemon assembleRelease
           else
-            ./gradlew --no-daemon assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/apk-output/chat-demo-android-v$APP_VERSION-debug.apk"
+            ./gradlew --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "$GITHUB_WORKSPACE/apk-output/chat-demo-android-v$APP_VERSION-unsigned-integration.apk"
           fi
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}

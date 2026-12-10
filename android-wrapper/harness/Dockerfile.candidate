@@ -1,0 +1,25 @@
+# Independent host candidate, not an installable or distributable Android payload.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+ARG NODE_VERSION
+ARG DSH_VERSION
+ARG PNPM_VERSION=11.28.5
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl xz-utils bash git python3 make g++ passwd file \
+    && rm -rf /var/lib/apt/lists/*
+RUN test "$(dpkg --print-architecture)" = arm64 && \
+    cd /tmp && \
+    curl --fail --location --proto '=https' --tlsv1.2 --retry 3 -o SHASUMS256.txt "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" && \
+    curl --fail --location --proto '=https' --tlsv1.2 --retry 3 -o "node-v${NODE_VERSION}-linux-arm64.tar.xz" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz" && \
+    awk -v name="node-v${NODE_VERSION}-linux-arm64.tar.xz" '$2 == name {print}' SHASUMS256.txt > node.sha256 && \
+    test "$(wc -l < node.sha256)" = 1 && sha256sum -c node.sha256 && \
+    tar -xJf "node-v${NODE_VERSION}-linux-arm64.tar.xz" -C /usr/local --strip-components=1 && \
+    mkdir -p /opt/chatdemo && cp node.sha256 /opt/chatdemo/node.sha256 && \
+    rm -f SHASUMS256.txt node.sha256 "node-v${NODE_VERSION}-linux-arm64.tar.xz" && \
+    test "$(node -p 'process.arch')" = arm64 && test "$(node -p 'process.version')" = "v${NODE_VERSION}"
+RUN useradd -m -u 10001 -s /bin/bash harness && mkdir -p /opt/chatdemo/harness && chown harness:harness /opt/chatdemo/harness
+USER harness
+WORKDIR /opt/chatdemo/harness
+RUN npm init -y && npm install --save-exact --engine-strict --no-audit --no-fund \
+    "@deepseek-ai/dsh@${DSH_VERSION}" "@deepseek-ai/dsh-sdk-client@${DSH_VERSION}" "pnpm@${PNPM_VERSION}" && npm cache clean --force
+ENV PATH="/opt/chatdemo/harness/node_modules/.bin:${PATH}" DSH_TELEMETRY_DISABLED=1

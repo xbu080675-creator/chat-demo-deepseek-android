@@ -1,0 +1,41 @@
+name: Harness complete ARM64 Linux candidate (not APK)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['integration/harness-android']
+    paths:
+      - 'android-wrapper/harness/**'
+      - '.github/workflows/harness-arm64-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.22.3
+      - name: Build and test complete upstream runtime without credentials
+        run: bash android-wrapper/harness/build-arm64-candidate.sh "$RUNNER_TEMP/harness-candidate"
+      - name: Retain diagnostic and dependency records even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-linux-candidate-audit
+          path: |
+            ${{ runner.temp }}/harness-candidate/*.txt
+            ${{ runner.temp }}/harness-candidate/*.json
+            ${{ runner.temp }}/harness-candidate/*.sha256
+            ${{ runner.temp }}/harness-candidate/SHA256SUMS
+          if-no-files-found: warn
+      - name: Retain Linux rootfs candidate after both protocol tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-linux-rootfs-not-for-install
+          path: ${{ runner.temp }}/harness-candidate/arm64-linux-rootfs.tar.gz
+          compression-level: 0
+          if-no-files-found: error

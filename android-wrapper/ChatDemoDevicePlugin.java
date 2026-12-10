@@ -15,6 +15,7 @@ public final class ChatDemoDevicePlugin extends Plugin {
   private boolean pending;
   private final Shizuku.OnRequestPermissionResultListener listener = (request, grant) -> {
     if (request != REQUEST) return;
+    if (getActivity() == null) return;
     getActivity().runOnUiThread(() -> {
       pending = false;
       notifyListeners("permissionChanged", state());
@@ -40,6 +41,7 @@ public final class ChatDemoDevicePlugin extends Plugin {
         } else status = Shizuku.shouldShowRequestPermissionRationale() ? "denied" : "permission-required";
       }
     } catch (RuntimeException e) { status = "disconnected"; }
+    if ("disconnected".equals(status)) pending = false;
     out.put("status", status);
     out.put("canExecute", false);
     return out;
