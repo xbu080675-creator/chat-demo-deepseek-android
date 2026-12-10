@@ -31,13 +31,15 @@ export const Modal = ({
   const t = useTranslate()
   const titleId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
+  const overlayRef = useRef<HTMLDivElement>(null)
   const mobile = useIsMobile()
   const close = useAnimatedClose(contentRef, onClose, mobile ? 'down' : 'center')
   useOverlayBack(true, close, 100)
-  useSwipeDismiss(contentRef, mobile, 'down', close)
+  useSwipeDismiss(contentRef, mobile, 'down', onClose, overlayRef)
 
   return createPortal(
     <div
+      ref={overlayRef}
       className={styles.overlay}
       onMouseDown={(event) => event.target === event.currentTarget && close()}
     >
@@ -48,7 +50,7 @@ export const Modal = ({
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <div className={styles.header}>
+        <div className={styles.header} data-jelly-grip="vertical">
           <div id={titleId} className={styles.title}>
             {title}
           </div>
