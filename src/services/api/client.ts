@@ -123,7 +123,7 @@ const genericChatRequest = async (url: string, apiKey: string, anthropic: boolea
     method: 'POST',
     headers: {
       ...(anthropic ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + apiKey }),
-      'Content-Type': 'application/json', Accept: 'text/event-stream',
+      'Content-Type': 'application/json', Accept: 'text/event-stream, application/json',
     },
     body, signal,
   })
@@ -219,7 +219,7 @@ export async function* streamMessage(
   const generic = provider.mode === 'anthropic'
   const response = generic
     ? await genericChatRequest(provider.baseUrl + '/messages', apiKey, true, JSON.stringify({
-        model: body.model, system: body.system, messages: plainMessages(body), max_tokens: 8192, stream: true,
+        model: body.model, system: body.system, messages: plainMessages(body), max_tokens: 8192, stream: provider.deliveryMode !== 'buffered',
         ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'budget' ? { thinking: { type: 'enabled', budget_tokens: 1024 } } : {}),
         ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'adaptive' ? { thinking: { type: 'adaptive' } } : {}),
         ...(body.tools.some(tool => tool.type === 'deepseek_web_search') && searchModeFor(provider) === 'anthropic-web'
@@ -231,12 +231,16 @@ export async function* streamMessage(
         body: JSON.stringify({ ...body, stream: true }), signal,
       })
   const contentType = response.headers.get('Content-Type') ?? ''
+  if (generic && /(?:application\/json|\+json)/i.test(contentType)) {
+    yield* playCompleteResponse(response, body, signal, true)
+    return
+  }
   if (!response.body || !contentType.toLowerCase().includes('text/event-stream')) {
     if (generic) {
       await response.body?.cancel().catch(() => {})
       throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
-        ? 'POST /messages · 服务端没有返回 SSE 流式响应'
-        : 'POST /messages · Expected an SSE response')
+        ? 'POST /messages · 服务端没有返回 SSE 或完整 JSON；可在 API 设置切换兼容模式后手动重试'
+        : 'POST /messages · Expected SSE or complete JSON; try compatibility mode manually')
     }
     throw await readErrorResponse(response, 'protocol', '')
   }
@@ -269,7 +273,7 @@ export async function* streamMessage(
     }
   }
   // 服务端没有提供错误内容时保持为空，不推测断流原因。
-  throw new ApiError('interrupted', '')
+  throw new ApiError('interrupted', useSettings.getState().locale === 'zh-CN' ? '连接在模型结束事件前中断；已接收内容保留。可切换兼容模式后手动重试。' : 'Connection ended before the final event. Received text is kept; try compatibility mode manually.')
 }
 
 const plainMessages = (body: CreateMessageRequest) => body.messages.flatMap((message): {role: 'user' | 'assistant'; content: string}[] => {
@@ -351,16 +355,20 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     JSON.stringify({ model: body.model, messages: [
       ...(body.system ? [{ role: 'system', content: body.system }] : []),
       ...plainMessages(body),
-    ], stream: true,
+    ], stream: provider.deliveryMode !== 'buffered',
       ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'effort' ? { reasoning_effort: 'medium' } : {}),
       ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'thinking' ? { thinking: { type: 'enabled' } } : {}),
       ...(body.tools.some(tool => tool.type === 'deepseek_web_search') && searchModeFor(provider) === 'openai-web' ? { web_search_options: {} } : {}),
     }), signal)
+  if (/(?:application\/json|\+json)/i.test(response.headers.get('Content-Type') ?? '')) {
+    yield* playCompleteResponse(response, body, signal, false)
+    return
+  }
   if (!response.body || !response.headers.get('Content-Type')?.toLowerCase().includes('text/event-stream')) {
     await response.body?.cancel().catch(() => {})
     throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
-      ? 'POST /chat/completions · 服务端没有返回 SSE 流式响应'
-      : 'POST /chat/completions · Expected an SSE response')
+      ? 'POST /chat/completions · 服务端没有返回 SSE 或完整 JSON；可在 API 设置切换兼容模式后手动重试'
+      : 'POST /chat/completions · Expected SSE or complete JSON; try compatibility mode manually')
   }
   let started = false
   let nextIndex = 0
@@ -431,8 +439,92 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     }
   }
   if (signal.aborted) throw signal.reason
-  if (!started || !finished) throw new ApiError('interrupted', 'SSE stream ended before completion')
+  if (!started || !finished) throw new ApiError('interrupted', useSettings.getState().locale === 'zh-CN' ? 'SSE 在结束前断开；已接收内容保留。可切换兼容模式后手动重试。' : 'SSE ended before completion. Received text is kept; try compatibility mode manually.')
   if (active !== null) yield { type: 'content_block_stop', index }
+  yield { type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage }
+  yield { type: 'message_stop' }
+}
+
+/** JSON compatibility path: never issue a second request. Playback is local, not model timing. */
+async function* playCompleteResponse(response: Response, body: CreateMessageRequest, signal: AbortSignal, anthropic: boolean): AsyncGenerator<MessageStreamEvent> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new ApiError('protocol', 'Missing JSON body')
+  const decoder = new TextDecoder()
+  const parts: string[] = []
+  let bytes = 0
+  try {
+    while (true) {
+      if (signal.aborted) throw signal.reason
+      const chunk = await reader.read()
+      if (chunk.done) break
+      bytes += chunk.value.byteLength
+      if (bytes > 16 * 1024 * 1024) throw new ApiError('protocol', 'JSON response exceeds 16 MiB')
+      parts.push(decoder.decode(chunk.value, { stream: true }))
+    }
+    parts.push(decoder.decode())
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  if (signal.aborted) throw signal.reason
+  let parsed: unknown
+  try { parsed = JSON.parse(parts.join('')) } catch { throw new ApiError('protocol', 'Invalid or incomplete JSON response') }
+  if (isErrorBody(parsed)) throw new ApiError('stream', parsed.error.message)
+  const root = asRecord(parsed)
+  if (!root) throw new ApiError('protocol', 'Invalid JSON response')
+  const choice = Array.isArray(root.choices) ? asRecord(root.choices[0]) : null
+  const msg = anthropic ? root : asRecord(choice?.message)
+  if (!msg) throw new ApiError('protocol', 'Missing complete message')
+  const blocks: { kind: 'text' | 'thinking'; value: string; citations: TextCitation[] }[] = []
+  const add = (kind: 'text' | 'thinking', value: unknown, annotations?: unknown) => {
+    if (typeof value !== 'string' || !value) return
+    const citations = Array.isArray(annotations) ? annotations.map(normalizeCitation).filter((item): item is TextCitation => item !== null) : []
+    blocks.push({ kind, value, citations })
+  }
+  if (anthropic) {
+    if (Array.isArray(msg.content)) for (const raw of msg.content) {
+      const block = asRecord(raw)
+      if (block?.type === 'text') add('text', block.text, block.citations)
+      if (block?.type === 'thinking') add('thinking', block.thinking)
+    }
+  } else {
+    add('thinking', msg.reasoning_content ?? msg.reasoning)
+    add('text', msg.content, msg.annotations)
+  }
+  const stop = anthropic ? root.stop_reason : choice?.finish_reason
+  const reason = stop === 'length' || stop === 'max_tokens' ? 'max_tokens' :
+    stop === 'content_filter' || stop === 'refusal' ? 'refusal' :
+    stop === 'tool_calls' || stop === 'tool_use' || stop === 'pause_turn' ? 'tool_use' : 'end_turn'
+  if (!blocks.length && reason === 'end_turn') throw new ApiError('protocol', 'Complete response contains no supported text')
+  const u = asRecord(root.usage)
+  const cached = tokenCount(asRecord(u?.prompt_tokens_details)?.cached_tokens)
+  const usage = anthropic ? normalizeUsage(u) : u ? {
+    input_tokens: Math.max(0, tokenCount(u.prompt_tokens) - cached),
+    cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
+    output_tokens: tokenCount(u.completion_tokens),
+  } : undefined
+  yield { type: 'message_start', deliveryMode: 'buffered', message: {
+    id: typeof root.id === 'string' ? root.id : 'buffered',
+    model: typeof root.model === 'string' ? root.model : body.model,
+  } }
+  // Limit long-reply playback duration and avoid splitting UTF-16 surrogate pairs.
+  const size = Math.max(4, Math.ceil(blocks.reduce((n, b) => n + b.value.length, 0) / 180))
+  for (let index = 0; index < blocks.length; index++) {
+    const block = blocks[index]
+    const chars = Array.from(block.value)
+    yield { type: 'content_block_start', index, content_block: block.kind === 'thinking'
+      ? { type: 'thinking', thinking: '', signature: '' } : { type: 'text', text: '' } }
+    for (let i = 0; i < chars.length; i += size) {
+      if (signal.aborted) throw signal.reason
+      const value = chars.slice(i, i + size).join('')
+      yield { type: 'content_block_delta', index, delta: block.kind === 'thinking'
+        ? { type: 'thinking_delta', thinking: value } : { type: 'text_delta', text: value } }
+      if (i + size < chars.length) await new Promise<void>(resolve => setTimeout(resolve, 45))
+    }
+    for (const citation of block.citations) yield { type: 'content_block_delta', index, delta: { type: 'citations_delta', citation } }
+    yield { type: 'content_block_stop', index }
+  }
+  if (signal.aborted) throw signal.reason
   yield { type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage }
   yield { type: 'message_stop' }
 }
