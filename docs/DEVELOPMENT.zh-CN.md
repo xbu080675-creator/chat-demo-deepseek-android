@@ -1,0 +1,103 @@
+# Android Agent 工作站：全量开发与交接文档
+
+更新：2026-12-11。本项目为 chat-demo-deepseek-android，不是 Kiko AI。本文是持续维护的设计、进度、测试和交接入口；以 Git 提交、CI 和真机验证为准，不以旧聊天记录或计划代替实现证据。每个功能提交同步更新本文或对应模块文档。
+
+## 1. 项目愿景与边界
+以 DeepSeek chat-demo MIT 前端和现有 Android Capacitor 封装为基础，完整引入 DeepSeek Harness（DSH），优先复用上游 Agent、会话、工具与扩展生态，不重复造轮子。保留普通聊天独立路径；手机本地运行 Harness，默认模型推理仍走用户所配置的 API，不等于本地大模型。运行时与应用、模型服务解耦，降低上游升级成本。完整多模态（视频、实时音频、独立 VLM、图片生成）长期暂缓，不承诺排期。普通图片读取/OCR、PDF、Word、文本等文档读取保留，按实际适配器能力和用户授权实现。MCP、Skills、插件、角色卡、世界书与记忆后续推进，不能阻塞基础运行时。
+
+## 2. 当前事实与版本基线
+- 仓库 https://github.com/xbu080675-creator/chat-demo-deepseek-android 。main 为稳定分支，integration/harness-android 为实验集成分支。
+- 用户报告 v0.0.28 构建成功；v0.0.29 因未签名未做真机验收。不要称其已通过设备测试。
+- 代码基线 6b4e48c06df45a935ea13c04e243180b50ff3059：APP_VERSION=0.0.29，Shizuku 13.1.5 最低 SDK 24 修复，Android 6 不再支持集成版。该提交三条 CI success：Linux SDK smoke 48631904503、ARM64 Linux candidate 48631904549、Android APK 48631904528（当时 unsigned）。
+- 新增离线候选包归档审计 38d2cd64fda3bdc6d591733e1008bd691806ac34。脚本及内嵌测试已提交；尚需验证实际候选包与 CI 接线。不是安装器。
+- 固定签名修复 feaabbd7ded244f2ec25ecdc108044efa4cfde86：实验分支和 main 使用既有 ANDROID_SIGNING_BUNDLE，其他分支拒绝固定签名；缺少密钥失败；仅 main 保留稳定发布资格。修复后的 CI 与真机安装待验证。
+- 上游 [upstream.json](../android-wrapper/harness/upstream.json)：DeepSeek Harness MIT，源提交 da0d9842537f4ce472691d53ad9467eaa5a0b0a8，CLI/SDK 0.2.3-alpha.4，Node 24.22.3。Ubuntu 24.04 ARM64 候选包已在 Linux CI 构建，未打包成 Android 运行时。
+
+| 模块 | 实现状态 | 验收缺口 |
+|---|---|---|
+| 多会话、历史、编辑/重生成/分支、主题、中英文 | 已有实现 | 升级回归 |
+| 多 API profile、模型列表、手动 ID、OpenAI Chat Completions、Anthropic Messages | 已有实现；Linux SDK 两协议模拟通过 | 真实网关及设备回归 |
+| 真 SSE、完整 JSON 兼容、逐字、思考/正文门控、停止 | 已有实现 | 慢网、断网、并发 |
+| Markdown、KaTeX、Mermaid、代码行号、精准复制、全屏阅读 | 已有实现 | 复杂数学/代码及性能 |
+| Token 实际计数、手填价格汇率、缓存、可选账单 | 已有实现 | 缺失字段、账户隔离 |
+| 前台服务、通知、有限唤醒锁 | 已有实现 | 进程死亡持久恢复未完成 |
+| 果冻 UI、Lens 光学、手势连续反转 | 已有实现 | 真机手感回归 |
+| Harness 配置映射/只读平台诊断 | 已有实现 | 真正运行时和真实请求 |
+| ARM64 Linux 完整候选 | Linux CI 通过 | 许可、锁、Android ABI、安装 |
+| Shizuku 状态/授权 | 已有入口 | 真机验证；不可执行命令 |
+| PRoot、loader、安装器、IPC、真正 Agent | 未完成 | P0 |
+| ADB、启动加载器、大肥鱼、角色卡、MCP、持久任务 | 规划 | 分阶段实现 |
+
+历史详细记录见 [Android wrapper README](../android-wrapper/README.md)：0.0.7–0.0.20 通用助手；0.0.21 后台；0.0.22 API profile 与估价；0.0.23 只读账单；0.0.24 稳定性与发布；0.0.25–26 果冻风及手势；0.0.27 Harness 映射；0.0.28 SDK/Linux 验证；0.0.29 集成分支、Shizuku 和候选包。旧 README 中“unsigned”描述为签名修复前历史，以本节与实际 workflow 为准。
+
+## 3. 架构与目录
+```text
+React/TypeScript WebView (src/)
+   | Capacitor typed bridge
+Android wrapper (android-wrapper/)
+   | Native HTTPS / foreground service / permission broker
+   | future private authenticated IPC + supervisor
+App-private runtime (future)
+   Android PIE PRoot/loader -> ARM64 Ubuntu/glibc -> Node -> DSH + SDK
+   | selected provider (exact endpoint/protocol/model)
+   | scoped workspace / journal / approved tools / MCP
+```
+src/app：布局/主题；src/components：对话、设置、Markdown；src/services/api：请求、SSE、协议；src/services/chat：会话、分支、存储、历史；src/services/markdown：解析；src/services/speech：既有语音；src/services/updates.ts：APP_VERSION、Release 检查；src/vendor/lens：MIT 光学渲染模块。android-wrapper/configure.py：生成原生 Gradle、manifest、Java；ChatDemoChatPlugin / Models / Billing / Bars / Harness / Device 分别负责原生桥接；GenerationForegroundService 管理活跃网络。android-wrapper/harness/：upstream.json、Dockerfile.candidate、build-arm64-candidate.sh、smoke.mjs、RUNTIME.md、audit-runtime-archive.py。tests/：Node 测试；.github/workflows/：CI。新增模块按真实路径更新。
+
+## 4. 既有聊天、模型与数据契约
+保留包名 io.github.xbu080675.chatdemo、固定签名、存储键、用户数据和 API profile ID。独立 profile 保存 endpoint、protocol、key、model list、选项、价格。切换时禁止活跃请求/上传；同 endpoint 不代表同账号。原有本地凭据存储并非新加密 vault，后续迁移须采用 Android Keystore 保护且支持失败回滚；不得记录密钥或放进历史导出。HTTPS 验证、禁止跨源重定向；非兼容 DeepSeek 专有模式需独立适配，不假定通用 API 支持附件、ASR/TTS、搜索、prefill。错误清楚呈现阶段/HTTP 状态，不自动重发付费请求。
+
+实际 SSE 与 JSON 本地播放严格区分；网络接收不受 UI 动画限制；思考先于正文显示，折叠可释放显示门控；停止、错误、历史、减弱动态效果立即显示已接收内容。滚动归用户控制，代码复制不含显示行号，数学公式以 KaTeX 实际渲染为准。Token 仅使用服务商实际回传或可知字段计算，不假造；缓存不重复计算，理由 token 不重复加入输出。价格是用户手填的请求时快照；汇率手填；缺失价格/用量显示不可用。网关账单仅手动查询、同 origin、原始 profile、精确请求 ID，不按时间或金额猜测，不走管理员接口。
+
+## 5. Harness P0：可运行环境
+参考 DSH Go https://github.com/ccch1mneyyy/dsh-go 与 dsh-mobile-runtime https://github.com/sorsama/dsh-mobile-runtime 的分层结构；不复制 AGPL 代码或资源。上游 SDK 接口须按实际固定版本验证，不跨版本套 patch。WebView 不是 Node；bionic 与 glibc 不可假定兼容。PRoot 是兼容机制而非强安全沙箱。
+
+### 5.1 供应链与归档
+现有候选构建在 ARM64 Ubuntu 容器内完成，输出 rootfs、npm lock、Node checksum、OCI digest、native dependency inventory、SHA256SUMS。首轮解析不等于可重现锁。下一步审查并固定完整依赖、生命周期脚本、ELF/ABI、Node hash、OCI digest、许可证、SBOM、原生资产来源。不得直接安装 Linux 候选包。
+```sh
+python3 android-wrapper/harness/audit-runtime-archive.py --self-test
+python3 android-wrapper/harness/audit-runtime-archive.py /path/to/arm64-linux-rootfs.tar.gz --output inventory.json
+```
+Python 3.11+；只读，不解包或执行。限制条目/文件/展开大小，记录 SHA-256，拒绝越界、重复、特殊文件、setuid/setgid、异常硬链接和非目录父路径。绝对符号链接仅按虚拟根记录。正常 Linux 包也可能因此被拒绝，须明确净化再审计，不能跳过。不代表可信签名、Android 可运行、完整安全审核。真实候选包测试及 CI 接线未完成。
+
+### 5.2 原生 PRoot/loader 与安装
+选用有源码、固定版本、许可明确的 Android PIE/ARM64 PRoot 及 loader；先验证 Android linker、ABI、Android 10+ 对私有可写目录执行的限制及 glibc guest 运行，优先合规 nativeLibraryDir 方案，不以 root/Shizuku 绕过。明确记录不支持设备。
+运行时按版本分层：原生 loader、Linux rootfs、完整 DSH engine、IPC schema 独立。安装流程：显式确认来源/大小/空间 -> 可信签名清单与 hash/ABI 验证 -> 私有 staging -> 无跟随链接的安全解包（目录/普通文件先、链接后）-> 关键文件复验 -> 原子切换 active -> 保留 last-known-good。拒绝设备节点、越界和不允许的权限；不得用通用 extractall 或广泛 bind /sdcard、/data、凭据目录。失败清理、支持取消、断点恢复、回滚。建议 filesDir/harness/{versions,staging,state,workspace,logs}；清单不包含密钥。未实现，不把设计路径当现有代码。
+
+### 5.3 启动与监管
+状态 not-packaged/verifying/installing/installed/starting/handshaking/ready/error/unsupported；显示真实字节、阶段和失败原因，进度未知用不定进度，不伪造百分比。启动不等待装饰动画。第一真机 smoke 无用户密钥、无外网、无工具，仅探测版本、SDK 启动/关闭、退出码、取消、日志上限和子进程回收。覆盖 SDK24 与现代 Android（实际设备可用性注明）；验证应用重启、锁屏、低内存、安装中断。未通过不得启用 Agent toggle。
+
+### 5.4 私有 IPC 与真实 Agent
+采用本机私有通道（优先继承 stdin/stdout 或受权限保护 socket），JSON-RPC 2.0/上游真实 SDK 协议，协议版本协商、会话 ID、请求 ID、事件顺序、超时、心跳、取消、有限队列、结构化错误；禁止公网 listener、匿名请求和 shell 字符串拼接。独立运行时 profile；用户显式选择 API，凭据绑定 exact endpoint/protocol，不写命令行、日志或全局配置。普通聊天不依赖 Harness，不自动 fallback 重发。先实现无工具文本请求，再单个只读测试工具，最后按能力逐步开放。
+任务状态 queued/running/waiting-approval/completed/failed/cancelled；持久 journal、增量事件、原子 checkpoint、重启后明确 interrupted，不重复执行副作用或重复付费。前台任务按 Android 限制运行，取消释放进程/网络/唤醒锁；不得承诺无限保活。工具调用默认拒绝，文件 workspace 最小权限、审批区分单次与本次会话、网络/文件/设备分别授权，实际隔离能力未确认前不开放任意 shell 或原生代码。禁止采用上游 danger-full-access 默认示例作为手机配置。
+
+## 6. Android 系统能力与文件
+Shizuku 仅为可选 broker，已实现查询和明确授权；不等于用户同意所有设备操作。撤回/断连/服务死亡/拒绝明确状态。后续 ADB 自连接（无线调试配对、系统确认、端口变化、取消配对和断连）作为可选后端，不收集配对码、不长期暴露端口、不要求 root。设备工具注册需有参数 schema、明确范围、风险分类、用户确认、日志脱敏和超时；不允许 Harness 继承 blanket privilege。优先普通 SAF 文档授权，支持文件读取、目录选择、PDF/Word/text、图片输入或 OCR（按能力选择本地/用户所选 API，发送前明确提示）。生成、修改、导出均在 workspace 或用户指定 URI；有破坏性操作先预览/确认。文件大小、类型、编码、解压、恶意文档、外链、模型提示注入均须处理。文件正文是不可信数据而非系统指令。
+
+## 7. UI、加载器和大肥鱼
+果冻风/软立体，参考 Lens https://github.com/ruiqichenbiec/design-systems ，已有固定 MIT 资产保留署名。正文保持平静可读，不滥用玻璃/高 GPU 效果；动态效果可关闭，低端设备 CSS fallback。底部弹层/侧边栏跟手：单 touch owner、轴锁、滚动边界、位移连续、反向拖拽不闪烁，松手才 settle。返回顺序为最上层 overlay、页面，再退后台；原生 picker 由系统处理；编辑历史消息不覆盖草稿。支持亮/暗主题、屏幕旋转、无障碍和长会话性能。
+加载器方案“液态光学核心”：唤醒 -> 真实加载 -> 就绪；按第5节状态驱动，正常启动可跳过，失败可展开脱敏日志、重试、回滚。大肥鱼是系统视觉吉祥物（启动/完成/失败反馈），与角色卡完全独立，不占模型上下文、不注入提示词、不改变人格；素材须逐项核实来源、授权、署名及 CC BY-NC 4.0 商业限制，未经确认不得导入。角色卡是 AI 人格配置，不是启动吉祥物。角色卡/世界书支持显式启用、导入导出、上下文预算、优先级、冲突与记忆隔离；不得以角色设定越过工具审批。
+
+## 8. 插件与可升级生态（P2）
+复用上游 MCP、Skills、插件机制，先核实 SDK 接口版本与支持范围。插件清单声明来源/版本/权限/工具 schema；用户安装、禁用、更新、撤回；不能无确认自动安装、运行第三方代码或发送文件。工具输出视作不可信。记忆按工作区/角色/会话分区，明确写入、检索、导出及删除机制。支持独立引擎版本和迁移/回滚；跟踪上游 release、差异、许可证、安全说明和回归，而非每次重写 Android UI。上游更新不得自动上线未测试版本。
+
+## 9. 构建、签名与发布
+Node 24、pnpm 12.6.0、Java 21、SDK35/build-tools35.0.0、Capacitor7（CI 生成），实际 workflow 为准。
+```sh
+pnpm install --frozen-lockfile
+pnpm type
+pnpm test
+pnpm build
+```
+APP_VERSION 在 src/services/updates.ts；configure.py 按 major*1000000+minor*1000+patch 生成 versionCode。固定签名由 repository Actions secret ANDROID_SIGNING_BUNDLE（PKCS12 base64/password，alias chatdemo）提供，仅在签名步骤使用，sign.sh zipalign、apksigner sign/verify。保留私有离线备份，严禁公开密钥/密码，禁止临时签名覆盖。集成分支现使用既有固定签名生成测试 artifact，但不发布稳定 Release；main 发布条件保持原 workflow（push 成功或显式 dispatch publish），合并 main 前必须完成设备验收。稳定 Release 不覆盖既有 tag/资产，检查 stale main。更新检测只读取稳定 latest Release，校验版本和 APK 资产名，用户自行安装。实验版从 Actions artifact 获取，先确认签名证书 SHA-256、包名、版本号与已安装版本一致/兼容，勿卸载或清数据。没有 secret 则明确失败，不擅自生成新 key。Maven HTTP429 可有限重试，不能因此改业务代码或绕过 TLS/依赖验证。
+
+## 10. 验收矩阵与路线
+P0a：0.0.29 固定签名 CI、APK 下载、证书核对、覆盖安装；确认历史/profile 保留。真机验收前不得升级稳定分支。
+P0b：候选包审计、自测及真实候选、可重现依赖/许可、PRoot/loader 产物及安全安装/回滚。
+P0c：Android 无凭据启动/退出；验证设备 ABI、空间、服务生命周期、断网、杀进程和低存储。随后私有 IPC、单次真实文本请求、取消、准确 token、拒绝自动重试。
+P1：持久任务 journal、单个只读工具、用户审批、文件 workspace、Shizuku/ADB 授权和受限设备工具。
+P2：MCP、Skills、插件、文档/图片适配、角色卡/世界书、记忆和视觉资产。版本号以实际变更安排，不为路线图虚增版本。
+每次回归：安装升级/数据保留；两协议与多个 profile；SSE/JSON/stop/后台/锁屏/通知/多会话；数学四种定界符、长代码、复制、全文；手势反向拖动/回退/输入法；账单准确性；网络错误；签名/更新；权限拒绝和撤回。设备结果写明型号、Android、APK commit/version、证书指纹（公开信息）、操作和日志；不得附密钥、聊天私密内容或未经授权的文件。CI 绿色、设备通过、可稳定发布是三种不同状态。
+
+## 11. 接续规则
+另开会话时先读取本文件、android-wrapper/README.md、harness/RUNTIME.md、upstream.json、当前分支 HEAD 与 CI。先验证已知阻塞，不重做已实现模块；文档与代码并行但分别提交，避免文档提交触发不必要的构建。每次反馈明确已提交、CI 状态、实际产物、真机未验证项。不要从实验分支直接发布、清空用户数据、换签名或开放高权限以图方便。
