@@ -10,6 +10,7 @@ import { ScrollToBottomContext } from '../messages/scrollContext.js'
 import { Markdown } from './Markdown.js'
 import { InlineMath } from './MathFormula.js'
 import { copyOutput } from './LineCopyDialog.js'
+import { SelectableCodeLines } from './SelectableCodeLines.js'
 import styles from './OutputViewer.module.css'
 
 type Block = {
@@ -54,13 +55,13 @@ export const OutputViewer = ({ source, markdown, sources, onClose }: {
   const zh = useSettings(state => state.locale === 'zh-CN')
   const [tab, setTab] = useState<Tab>('preview')
   const [selected, setSelected] = useState<Record<string, boolean>>({})
-  const [ranges, setRanges] = useState<Record<string, string>>({})
+  const [lineSelections, setLineSelections] = useState<Record<string, number[]>>({})
   // Only parse the block inventory when the selection workspace is requested.
   const blocks = useMemo(() => tab === 'select' ? collectOutputBlocks(source) : [], [source, tab])
   const chosen = blocks.filter(block => selected[block.id])
   const values = chosen.map(block => ({
     block,
-    value: block.kind === 'code' ? selectSourceLines(block.value, ranges[block.id] ?? '') : block.value,
+    value: block.kind === 'code' && lineSelections[block.id] !== undefined ? (lineSelections[block.id].length ? selectSourceLines(block.value, lineSelections[block.id].join(',')) : null) : block.value,
   }))
   const canCopy = values.length > 0 && values.every(item => item.value !== null)
   const copySelected = (asMarkdown: boolean) => {
@@ -99,27 +100,29 @@ export const OutputViewer = ({ source, markdown, sources, onClose }: {
           <Markdown content={markdown} loading={false} cacheKey="fullscreen-output" disableLink={false} sources={sources} />
         </ScrollToBottomContext.Provider>
       </div> : tab === 'source' ? <pre className={styles.raw}>{source}</pre> : <>
-        <div className={styles.meta}>{zh ? '按原始顺序选择公式和代码，可跨类型多选。代码可指定行号；复制为 Markdown 保留格式。' : 'Select formulas and code in source order. Choose code line ranges and copy as Markdown to preserve formatting.'}</div>
+        <div className={styles.meta}>{zh ? '按原始顺序选择公式和代码，可跨类型多选。点击代码行可精确多选；复制为 Markdown 保留格式。' : 'Select formulas and code in source order. Tap code lines and copy as Markdown to preserve formatting.'}</div>
         <div className={styles.footerButtons}>
-          <Button size="s" variant="outlined" disabled={!blocks.length} onClick={() => setSelected(Object.fromEntries(blocks.map(block => [block.id, true])))}>{zh ? '全选' : 'Select all'}</Button>
-          <Button size="s" variant="outlined" disabled={!chosen.length} onClick={() => setSelected({})}>{zh ? '取消全选' : 'Clear selection'}</Button>
+          <Button size="s" variant="outlined" disabled={!blocks.length} onClick={() => { setLineSelections({}); setSelected(Object.fromEntries(blocks.map(block => [block.id, true]))) }}>{zh ? '全选' : 'Select all'}</Button>
+          <Button size="s" variant="outlined" disabled={!chosen.length} onClick={() => { setSelected({}); setLineSelections({}) }}>{zh ? '取消全选' : 'Clear selection'}</Button>
         </div>
         {!blocks.length ? <p className={styles.meta}>{zh ? '此回复没有可识别的代码块或数学公式。可在原文页复制普通文本。' : 'No recognized code blocks or formulas. Copy ordinary text in the source tab.'}</p> : null}
         {blocks.map((block, index) => {
-          const spec = ranges[block.id] ?? ''
-          const valid = block.kind !== 'code' || selectSourceLines(block.value, spec) !== null
+          const count = block.kind === 'code' ? sourceLines(block.value).length : 0
+          const pickedLines = new Set(selected[block.id] ? lineSelections[block.id] ?? Array.from({ length: count }, (_, i) => i + 1) : [])
+          const toggleLine = (line: number) => {
+            if (pickedLines.has(line)) pickedLines.delete(line)
+            else pickedLines.add(line)
+            setLineSelections(prev => ({ ...prev, [block.id]: [...pickedLines] }))
+            setSelected(prev => ({ ...prev, [block.id]: pickedLines.size > 0 }))
+          }
           return <section key={block.id} className={styles.block}>
             <label className={styles.check}>
-              <input type="checkbox" checked={!!selected[block.id]} onChange={e => setSelected(prev => ({ ...prev, [block.id]: e.target.checked }))} />
+              <input type="checkbox" checked={!!selected[block.id]} onChange={e => { const checked = e.target.checked; setSelected(prev => ({ ...prev, [block.id]: checked })); setLineSelections(prev => { const next = { ...prev }; delete next[block.id]; return next }) }} />
               {index + 1}. {block.kind === 'code' ? (zh ? '代码 · ' : 'Code · ') + block.language : (zh ? '数学公式 · LaTeX' : 'Formula · LaTeX')}
             </label>
             {block.kind === 'code' ? <>
-              <pre className={styles.raw}>{block.value}</pre>
-              {selected[block.id] ? <label className={styles.field}>
-                {sourceLines(block.value).length} {zh ? '行 · 行号（留空为全部）' : 'lines · line numbers (blank = all)'}
-                <input value={spec} onChange={e => setRanges(prev => ({ ...prev, [block.id]: e.target.value }))} placeholder="1,3-5,8" aria-invalid={!valid} />
-              </label> : null}
-              {!valid && selected[block.id] ? <p className={styles.error}>{zh ? '行号无效或超出范围' : 'Invalid line range'}</p> : null}
+              <SelectableCodeLines code={block.value} language={block.language} selected={pickedLines} onToggle={toggleLine} zh={zh} />
+              <span className={styles.meta}>{zh ? '已选择 ' + pickedLines.size + ' / ' + count + ' 行' : pickedLines.size + ' / ' + count + ' lines selected'}</span>
             </> : <div className={styles.preview}><InlineMath value={block.value} display={block.display} /><pre className={styles.raw}>{block.value}</pre></div>}
           </section>
         })}
