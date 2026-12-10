@@ -17,7 +17,7 @@ export const SearchPanel = () => {
   const ref = useRef<HTMLElement>(null)
   const close = useAnimatedClose(ref, closeSearchPanel, 'right')
   useOverlayBack(!!entry, close, 40)
-  useSwipeDismiss(ref, !!entry && mobile, 'right', close)
+  useSwipeDismiss(ref, !!entry && mobile, 'right', closeSearchPanel)
   if (!entry) {
     return null
   }

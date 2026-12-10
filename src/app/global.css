@@ -52,3 +52,15 @@ body.change-theme *::after {
     overscroll-behavior-y: none;
   }
 }
+
+/* During a drag, the touch coordinates own the transform, never CSS easing. */
+[data-jelly-dragging] {
+  transition: none !important;
+  animation: none !important;
+  will-change: transform, opacity;
+  user-select: none;
+}
+[data-jelly-scrim-moving] { transition: none !important; animation: none !important; }
+@media (pointer: coarse), (max-width: 767px) {
+  [data-jelly-grip="vertical"] { touch-action: pan-x; }
+}
