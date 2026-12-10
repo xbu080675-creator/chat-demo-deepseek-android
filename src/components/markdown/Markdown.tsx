@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useLayoutEffect, useMemo } from 'react'
 import type { Source } from '../../services/chat/view.js'
 import { toMdAst } from '../../services/markdown/parse.js'
 import { useScrollToBottom } from '../messages/scrollContext.js'
@@ -19,6 +19,8 @@ type MarkdownProps = {
   disableLink: boolean
   sources?: Source[]
   finishImmediately?: boolean
+  animateOnMount?: boolean
+  onPlaybackComplete?: () => void
 }
 
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
@@ -33,9 +35,15 @@ const MarkdownContent = memo(function MarkdownContent({
   disableLink,
   sources,
   finishImmediately = false,
+  animateOnMount = false,
+  onPlaybackComplete,
 }: MarkdownProps) {
   const scrollToBottom = useScrollToBottom()
-  const visibleMarkdown = useThrottleMarkdownRender(content, loading, finishImmediately)
+  const visibleMarkdown = useThrottleMarkdownRender(content, loading, finishImmediately, animateOnMount)
+  // Notify only after React commits the complete visible text, not when the network ends.
+  useLayoutEffect(() => {
+    if (visibleMarkdown === content) onPlaybackComplete?.()
+  }, [visibleMarkdown, content, onPlaybackComplete])
   const ast = useMemo(
     () => (visibleMarkdown ? toMdAst(visibleMarkdown, { sources, disableLink }) : null),
     [visibleMarkdown, sources, disableLink]
