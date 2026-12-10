@@ -17,6 +17,7 @@ assert n == 1
 s, n = re.subn(r'versionName\s+["\'][^"\']+["\']', 'versionName "'+version+'"', s)
 assert n == 1
 s += '\n\ndependencies { implementation "com.squareup.okhttp3:okhttp:4.12.0" }\n'
+s += '\n\ndependencies { implementation "dev.rikka.shizuku:api:13.1.5"; implementation "dev.rikka.shizuku:provider:13.1.5" }\n'
 gradle.write_text(s)
 manifest = root / 'app/src/main/AndroidManifest.xml'
 ns = 'http://schemas.android.com/apk/res/android'
@@ -30,6 +31,12 @@ for permission in ['android.permission.FOREGROUND_SERVICE', 'android.permission.
     if not any(x.get(a+'name') == permission for x in top.findall('uses-permission')):
         top.insert(0, ET.Element('uses-permission', {a+'name':permission}))
 app = top.find('application')
+ET.SubElement(app, 'provider', {
+    a+'name':'rikka.shizuku.ShizukuProvider',
+    a+'authorities':'${applicationId}.shizuku',
+    a+'multiprocess':'false', a+'enabled':'true', a+'exported':'true',
+    a+'permission':'android.permission.INTERACT_ACROSS_USERS_FULL',
+})
 ET.SubElement(app, 'service', {
     a+'name':'.GenerationForegroundService',
     a+'exported':'false',
@@ -82,6 +89,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ChatDemoChatPlugin.class);
     registerPlugin(ChatDemoBillingPlugin.class);
     registerPlugin(ChatDemoHarnessPlugin.class);
+    registerPlugin(ChatDemoDevicePlugin.class);
     super.onCreate(savedInstanceState);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
     boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -149,3 +157,5 @@ public class ChatDemoBarsPlugin extends Plugin {
 (java / 'ChatDemoBillingPlugin.java').write_text((Path(__file__).parent / 'ChatDemoBillingPlugin.java').read_text())
 
 (java / 'ChatDemoHarnessPlugin.java').write_text((Path(__file__).parent / 'ChatDemoHarnessPlugin.java').read_text())
+
+(java / 'ChatDemoDevicePlugin.java').write_text((Path(__file__).parent / 'ChatDemoDevicePlugin.java').read_text())

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DeviceAccessSettings } from './DeviceAccessSettings.js'
 import { readHarnessPlatform, type HarnessPlatformInfo } from '../../services/harness/platform.js'
 import { useSettings } from '../../services/settings.js'
 import { harnessProviderPreview } from '../../services/harness/provider.js'
@@ -15,7 +16,7 @@ export function HarnessSettings() {
   const [platformStatus, setPlatformStatus] = useState('')
   const [checking, setChecking] = useState(false)
   const plan = harnessProviderPreview({ id, name, provider })
-  return <section className={styles.section}>
+  return <><section className={styles.section}>
     <strong>Harness · {zh ? '接入预检' : 'Integration preflight'}</strong>
     <small>{zh ? '引擎尚未安装。普通聊天不受影响。本页只在本机计算配置，不联网、不执行工具、不发送密钥。' : 'Engine not installed. Ordinary chat is unchanged. Local configuration preview only; no requests, tools or credential transfer.'}</small>
     {plan.status === 'preview' ? <>
@@ -41,5 +42,5 @@ export function HarnessSettings() {
       {typeof platform.availableBytes === 'number' ? <small>{zh ? '应用所在分区可用空间：' : 'Available app-volume space: '}{(platform.availableBytes / 1073741824).toFixed(2)} GiB</small> : null}
       <small>{zh ? '当前 APK 未包含 Node / Harness 运行时，不能执行 Agent。此诊断不代表 ABI 已适配。' : 'This APK does not contain a Node/Harness runtime and cannot execute Agent tasks. ABI support is not certified.'}</small>
     </> : null}
-  </section>
+  </section><DeviceAccessSettings zh={zh}/></>
 }

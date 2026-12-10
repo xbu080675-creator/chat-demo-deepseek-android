@@ -30,10 +30,12 @@ const server = createServer(async (req,res) => {
       chunks.push(chunk)
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    const anthropic = req.url === '/anthropic/v1/messages'
-    const openai = req.url === '/openai/v1/chat/completions'
+    const pathname = new URL(req.url, 'http://127.0.0.1').pathname
+    const anthropic = pathname === '/anthropic/v1/messages'
+    const openai = pathname === '/openai/v1/chat/completions'
     if (req.method !== 'POST' || !(anthropic || openai) || body.model !== model ||
         !(anthropic ? req.headers['x-api-key'] === key : req.headers.authorization === 'Bearer '+key)) {
+      console.error('fixture rejected', { method: req.method, pathname, modelMatches: body.model === model, apiKeyMatches: req.headers['x-api-key'] === key, bearerMatches: req.headers.authorization === 'Bearer '+key })
       res.writeHead(400,{'content-type':'application/json'}).end('{"error":{"message":"unexpected fixture request"}}')
       return
     }
@@ -69,7 +71,7 @@ try {
     // JSON is valid YAML. Route is isolated in a disposable SDK home.
     await writeFile(patch,JSON.stringify([{id:'llm-pi-ai',config:{providers:{
       [provider]:{displayName:'Local fixture',apiKeyEnv:'CHATDEMO_FIXTURE_KEY',api,
-        baseURL:'http://127.0.0.1:'+port+'/'+name+'/v1',
+        baseURL:'http://127.0.0.1:'+port+'/'+name+(name==='openai'?'/v1':''),
         models:[{id:model,input:['text'],contextWindow:8192,maxTokens:512}]}
     }}}]),{mode:0o600})
     const harness = new DeepSeekHarness({

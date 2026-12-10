@@ -2,7 +2,7 @@ name: Harness upstream runtime smoke (Linux)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'integration/harness-android']
     paths:
       - '.github/workflows/harness-runtime.yml'
       - 'android-wrapper/harness/**'
