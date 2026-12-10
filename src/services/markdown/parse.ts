@@ -68,6 +68,24 @@ export function toMdAst(
       ;(node as Parent).children = node.children.flatMap(simplify) as RootContent[]
     }
     switch (node.type) {
+      case 'code': {
+        // A fenced math block explicitly requests mathematical rendering.
+        // Never interpret ordinary LaTeX, Python, Markdown or other code as math.
+        if (node.lang?.toLowerCase() === 'math' && !node.meta && node.value.trim()) {
+          return [{ type: 'math', value: node.value, position: node.position }]
+        }
+        return [node]
+      }
+      case 'math': {
+        // Some flow parsers treat a same-line dollar formula as fence metadata.
+        // Recover only an unambiguous, complete formula occupying this node.
+        const source = raw(node).trim()
+        const sameLine = /^\$\$([^\r\n]+?)\$\$$/.exec(source)
+        if (sameLine && sameLine[1].trim()) {
+          return [{ ...node, value: sameLine[1].trim() }]
+        }
+        return [node]
+      }
       case 'inlineMath': {
         const source = raw(node).trim()
         if (source.startsWith('$$') || source.startsWith('\\[')) {
