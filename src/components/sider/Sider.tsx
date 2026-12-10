@@ -145,6 +145,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
 export const MobileSider = () => {
   const open = useMobileSider(state => state.open)
   const drawer = useRef<HTMLDivElement>(null)
+  const mask = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(open)
   useEffect(() => {
     if (open) { setMounted(true); return }
@@ -153,10 +154,10 @@ export const MobileSider = () => {
   }, [open])
   useEffect(() => { if (drawer.current) drawer.current.inert = !open }, [open, mounted])
   useOverlayBack(open, closeMobileSider, 30)
-  useSwipeDismiss(drawer, open && mounted, 'left', closeMobileSider)
+  useSwipeDismiss(drawer, open && mounted, 'left', closeMobileSider, mask)
   if (!mounted && !open) return null
   return <>
-    <div className={styles.drawerMask} data-open={open} onClick={closeMobileSider} />
+    <div ref={mask} className={styles.drawerMask} data-open={open} onClick={closeMobileSider} />
     <div ref={drawer} className={styles.drawer} data-open={open} aria-hidden={!open}>
       <Sider mobile />
     </div>
