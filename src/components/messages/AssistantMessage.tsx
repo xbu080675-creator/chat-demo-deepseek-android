@@ -332,39 +332,7 @@ const TokenUsageDialog = ({ message, zh, onClose }: {
         : (zh ? '未保存本次请求价格，或 API 未返回足够的用量明细。可在 API 档案中设置新请求的价格。' : 'No request-time pricing or insufficient reported usage. Set prices in API profiles for future requests.')}</p>
       <div className={styles.usageTotal}>
         <span>{zh ? '服务商账单（只读核对）' : 'Provider bill (read-only lookup)'}</span>
-        <strong>{bill?.usd !== undefined ? '
-        {rows.map(([label, value]) => (
-          <div key={label} className={styles.usageRow}>
-            <dt>{label}</dt>
-            <dd>{format(value)}{format(value) !== '—' ? <small> tokens</small> : null}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className={styles.usageFootnote}>
-        {zh ? '统计来自本轮 API 响应。— 表示未提供或无法确定，不代表 0。缓存与推理明细不重复计入总量。' :
-          'From the API response. — means unavailable or unknown, not zero. Cache and reasoning details are not added twice.'}
-      </p>
-      {!counts ? <p className={styles.usageFootnote}>{zh
-        ? (message.usage ? '此历史记录没有可核实的分项统计。' : '服务端未返回可用的 Token 统计。')
-        : (message.usage ? 'This older record has no verified token breakdown.' : 'The provider returned no usable token counts.')}</p> : null}
-      {message.status !== 'done' ? <p className={styles.usageFootnote}>{zh ? '请求未正常完成，用量可能不完整。' : 'Request did not finish normally; usage may be incomplete.'}</p> : null}
-    </Modal>
-  )
-}
-
-/** Elapsed waiting time, not an estimate of model completion. */
-const WaitingStatus = ({ startedAt, buffered, zh }: { startedAt: number; buffered: boolean; zh: boolean }) => {
-  const elapsed = () => Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
-  const [seconds, setSeconds] = useState(elapsed)
-  useEffect(() => {
-    const timer = setInterval(() => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))), 1000)
-    return () => clearInterval(timer)
-  }, [startedAt])
-  return <span>{zh
-    ? (buffered ? '兼容模式 · 等待服务端返回完整回复（非实时流式）' : '等待服务端返回内容') + ' · 已等待 ' + seconds + ' 秒'
-    : (buffered ? 'Compatibility · Waiting for complete response (not live)' : 'Waiting for server response') + ' · ' + seconds + 's elapsed'}</span>
-}
- + money(bill.usd) : '—'}</strong>
+        <strong>{bill?.usd !== undefined ? 'USD '  + money(bill.usd) : '—'}</strong>
       </div>
       {bill ? <dl className={styles.usageRows}>
         {([
