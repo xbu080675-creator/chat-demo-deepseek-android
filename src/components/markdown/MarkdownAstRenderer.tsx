@@ -108,7 +108,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
 }) {
   switch (node.type) {
     case 'inlineMath':
-      return <InlineMath value={node.value} />
+      return <InlineMath value={node.value} display={node.data?.displayFormula === true} />
     case 'break':
       return <br />
     case 'emphasis':
