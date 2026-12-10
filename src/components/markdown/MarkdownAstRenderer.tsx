@@ -11,6 +11,7 @@ import type {
 import { CitationLink } from '../search/CitationLink.js'
 import { CodeBlock } from './CodeBlock.js'
 import { ImageAsLink, Link } from './Link.js'
+import { isDisplayFormula } from '../../services/markdown/parse.js'
 import { InlineMath, MathBlock } from './MathFormula.js'
 
 const Html = memo(function Html({ value }: { value: string }) {
@@ -108,7 +109,7 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
 }) {
   switch (node.type) {
     case 'inlineMath':
-      return <InlineMath value={node.value} />
+      return <InlineMath value={node.value} display={isDisplayFormula(node)} />
     case 'break':
       return <br />
     case 'emphasis':

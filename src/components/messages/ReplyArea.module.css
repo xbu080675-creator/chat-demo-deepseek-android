@@ -314,3 +314,33 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Keep the outer panel mounted so both directions can animate; the React
+   component releases Markdown shortly after collapse. */
+.title {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+.title:disabled { cursor: default; }
+.title:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; border-radius: 4px; }
+.chevron { display: flex; flex-shrink: 0; transition: transform 180ms ease; }
+.chevronClosed { transform: rotate(-90deg); }
+.stepsPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 180ms ease, visibility 180ms;
+}
+.stepsPanelOpen { grid-template-rows: 1fr; visibility: visible; }
+.steps { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .title, .chevron, .stepsPanel { transition: none; }
+  .shimmer { animation: none; color: var(--dsw-alias-label-secondary); background: none; }
+  .dotInner, .query { animation: none; }
+}

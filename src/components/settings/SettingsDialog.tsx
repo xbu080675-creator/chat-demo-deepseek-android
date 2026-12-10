@@ -17,7 +17,7 @@ import {
   importHistory,
 } from '../../services/chat/backup.js'
 import { useChatStore } from '../../services/chat/store.js'
-import { regionCodes, getRegionName, provinces } from '../../services/location.js'
+import { regionCodes, getRegionName, getLocationParts, provinces } from '../../services/location.js'
 import {
   setLocale,
   setLocation,
@@ -217,6 +217,7 @@ const LocationSetting = () => {
       ? provinces.find((item) => item.code === location.province)
       : undefined
 
+  const zh = locale === 'zh-CN'
   return (
     <SettingCell
       label={t('settingsLocation')}
@@ -244,7 +245,7 @@ const LocationSetting = () => {
                 options={provinces.map((item) => ({ value: item.code, label: item.name }))}
                 onChange={(value) => {
                   if (value !== province?.code) {
-                    setLocation({ region: 'CN', province: value })
+                    setLocation({ region: 'CN', province: value || undefined })
                   }
                 }}
               />
@@ -259,17 +260,48 @@ const LocationSetting = () => {
                 }
                 onChange={(value) => {
                   if (province) {
-                    setLocation({ region: 'CN', province: province.code, city: value })
+                    setLocation({ region: 'CN', province: province.code, city: value || undefined })
                   }
                 }}
               />
             </>
+          ) : null}
+          {location ? (
+            <div className={styles.locationDetails}>
+              {location.region !== 'CN' ? (
+                <>
+                  <LocationTextField key={location.region + '-province'} label={zh ? '州 / 省 / 都道府县（选填）' : 'State / province (optional)'} value={location.province}
+                    onSave={value => setLocation({ ...location, province: value, city: undefined, district: undefined })} />
+                  <LocationTextField key={location.region + '-city-' + (location.province ?? '')} label={zh ? '城市（选填）' : 'City (optional)'} value={location.city}
+                    onSave={value => setLocation({ ...location, city: value, district: undefined })} />
+                </>
+              ) : null}
+              <LocationTextField key={[location.region, location.province, location.city, 'district'].join(':')} label={zh ? '区 / 县 / 镇（选填）' : 'District / county / town (optional)'} value={location.district}
+                onSave={value => setLocation({ ...location, district: value })} />
+              <span className={styles.locationPreview}>{getLocationParts(location, locale).join(' / ')}</span>
+            </div>
           ) : null}
         </div>
       }
     />
   )
 }
+
+/** Commit on blur or Enter so IME composition and spaces aren't interrupted by normalization. */
+const LocationTextField = ({ label, value, onSave }: { label: string; value?: string; onSave: (value: string | undefined) => void }) => (
+  <label className={styles.locationField}>
+    <span>{label}</span>
+    <input type="text" maxLength={100} defaultValue={value ?? ''} onBlur={event => {
+      const next = event.currentTarget.value.trim() || undefined
+      if (next !== value) onSave(next)
+    }} onKeyDown={event => {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+        event.preventDefault()
+        event.currentTarget.blur()
+      }
+    }} />
+  </label>
+)
 
 const LocaleSetting = () => {
   const t = useTranslate()

@@ -8,6 +8,10 @@ import { math } from 'micromark-extension-llm-math'
 import type { Source } from '../chat/view.js'
 
 /** 正文里的 [citation:N]，已换成对应来源 */
+// Keep display-style metadata local to the parsed node; no schema change.
+export const isDisplayFormula = (node: object): boolean =>
+  (node as { data?: { displayFormula?: boolean } }).data?.displayFormula === true
+
 export interface CitationNode extends MdAstNode {
   type: 'citation'
   source: Source
@@ -64,6 +68,31 @@ export function toMdAst(
       ;(node as Parent).children = node.children.flatMap(simplify) as RootContent[]
     }
     switch (node.type) {
+      case 'code': {
+        // A fenced math block explicitly requests mathematical rendering.
+        // Never interpret ordinary LaTeX, Python, Markdown or other code as math.
+        if (node.lang?.toLowerCase() === 'math' && !node.meta && node.value.trim()) {
+          return [{ type: 'math', value: node.value, position: node.position }]
+        }
+        return [node]
+      }
+      case 'math': {
+        // Some flow parsers treat a same-line dollar formula as fence metadata.
+        // Recover only an unambiguous, complete formula occupying this node.
+        const source = raw(node).trim()
+        const sameLine = /^\$\$([^\r\n]+?)\$\$$/.exec(source)
+        if (sameLine && sameLine[1].trim()) {
+          return [{ ...node, value: sameLine[1].trim() }]
+        }
+        return [node]
+      }
+      case 'inlineMath': {
+        const source = raw(node).trim()
+        if (source.startsWith('$$') || source.startsWith('\\[')) {
+          node.data = { ...node.data, displayFormula: true } as typeof node.data
+        }
+        return [node]
+      }
       case 'link':
         return disableLink ? node.children : [node]
       case 'delete': {

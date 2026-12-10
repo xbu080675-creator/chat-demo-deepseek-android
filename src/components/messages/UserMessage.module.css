@@ -102,3 +102,11 @@
   gap: 8px;
   margin: 6px 10px 10px;
 }
+
+@media (hover: none), (pointer: coarse) {
+  .actions { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions { transition: none; }
+}

@@ -188,7 +188,21 @@ export type StopReason = 'end_turn' | 'max_tokens' | 'tool_use' | 'refusal'
 
 export type StopDetails = { type: 'refusal'; category: null; explanation: null }
 
+/** Token counts actually reported by the provider, or derived from known counts.
+ * Missing values stay undefined; reasoning and cached tokens are subsets, not extra totals.
+ */
+export type ReportedTokens = {
+  input?: number
+  output?: number
+  total?: number
+  cached?: number
+  uncached?: number
+  cacheWrite?: number
+  reasoning?: number
+}
+
 export type MessageUsage = {
+  reportedTokens?: ReportedTokens
   /** 未命中缓存的输入 Token */
   input_tokens: number
   cache_creation_input_tokens: number
@@ -215,6 +229,7 @@ export type MessageStreamEvent =
       type: 'message_start'
       /** id 为不带 msg_ 前缀的 UUID，等于响应头 x-ds-request-id */
       message: { id: string; model: string; usage?: MessageUsage }
+      deliveryMode?: 'buffered' | 'stream'
     }
   | { type: 'content_block_start'; index: number; content_block: OutputBlockStart }
   | { type: 'content_block_delta'; index: number; delta: ContentBlockDelta }

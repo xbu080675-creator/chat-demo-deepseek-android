@@ -1,7 +1,7 @@
 import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
@@ -11,12 +11,14 @@ import type { AssistantMessage as AssistantMessageType } from '../../services/ch
 import { openSettings } from '../settings/settingsDialogState.js'
 import { IconButton } from '../base/IconButton.js'
 import { Button } from '../base/Button.js'
+import { Modal } from '../base/Modal.js'
 import { Markdown } from '../markdown/Markdown.js'
+import { OutputViewer } from '../markdown/OutputViewer.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
-import { ReplyArea } from './ReplyArea.js'
+import { ReplyArea, getStepPlaybackText } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
 import {
   BranchSwitcher,
@@ -45,6 +47,9 @@ export const AssistantMessage = memo(function AssistantMessage({
   onSelectVersion: SelectMessageVersion
 }) {
   const t = useTranslate()
+  const zh = useSettings(state => state.locale === 'zh-CN')
+  const [usageOpen, setUsageOpen] = useState(false)
+  const [viewerOpen, setViewerOpen] = useState(false)
   const canUsePrefill = useSettings(state => state.provider.mode === 'deepseek')
   const view = useReplyView(message, streaming)
   const panelEntry = useSearchPanel((state) => state.entry)
@@ -52,6 +57,49 @@ export const AssistantMessage = memo(function AssistantMessage({
   // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
   const refused = message.stopReason === 'refusal'
   const answer = refused ? null : view.answer
+  // The network can receive the final answer while a reasoning Markdown
+  // component still has buffered characters to reveal. Gate presentation only.
+  const live = useRef({ id: message.id, seen: streaming })
+  if (live.current.id !== message.id) live.current = { id: message.id, seen: streaming }
+  else if (streaming) live.current.seen = true
+  const [stepPlayback, setStepPlayback] = useState<{
+    id: string; open: boolean; skip: boolean; skipAll: boolean; done: Record<string, string>
+  }>(() => ({ id: message.id, open: true, skip: false, skipAll: false, done: {} }))
+  const currentPlayback = stepPlayback.id === message.id ? stepPlayback : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
+  const onStepComplete = useCallback((key: string, text: string) => {
+    setStepPlayback(previous => {
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
+      return state.done[key] === text ? state : { ...state, done: { ...state.done, [key]: text } }
+    })
+  }, [message.id])
+  const onOpenChange = useCallback((open: boolean) => {
+    setStepPlayback(previous => {
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
+      return { ...state, open, skip: state.skip || !open }
+    })
+  }, [message.id])
+  const skipAnimation = useCallback(() => {
+    setStepPlayback(previous => {
+      const state = previous.id === message.id ? previous : { id: message.id, open: true, skip: false, skipAll: false, done: {} as Record<string, string> }
+      return { ...state, skip: true, skipAll: true }
+    })
+  }, [message.id])
+  const answerMarkdown = answer?.markdown ?? ''
+  const onAnswerComplete = useCallback(() => onStepComplete('$answer', answerMarkdown), [onStepComplete, answerMarkdown])
+  const interrupted = message.status === 'stopped' || message.status === 'error'
+  const finishImmediately = interrupted || currentPlayback.skipAll
+  const animateReply = live.current.seen && !finishImmediately
+  const hasPendingSteps = animateReply && !currentPlayback.skip &&
+    view.steps.some(step => {
+      if (step.type !== 'thinking' && step.type !== 'text') return false
+      const text = getStepPlaybackText(step)
+      return !!text && currentPlayback.done[step.key] !== text
+    })
+  const waitingForPlayback = !!answer && hasPendingSteps
+  const hasPendingAnswer = animateReply && !!answerMarkdown && currentPlayback.done['$answer'] !== answerMarkdown
+  const playing = !refused && (hasPendingSteps || hasPendingAnswer)
+  const waitingForContent = streaming && !view.answer && view.steps.length === 0
+  const buffered = message.deliveryMode === 'buffered'
   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
     .filter(Boolean)
     .join('\n\n')
@@ -60,19 +108,41 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   return (
     <div className={styles.message}>
+      {buffered || waitingForContent ? (
+        <div className={styles.deliveryNotice}>
+          {waitingForContent ? (
+            <WaitingStatus startedAt={message.createdAt} buffered={buffered} zh={zh} />
+          ) : buffered ? (
+            interrupted ? (zh ? '兼容模式 · 请求已中止或失败' : 'Compatibility · Request stopped or failed') :
+              playing ? (zh ? '兼容模式 · 完整回复已接收，正在本地播放（非实时流式）' : 'Compatibility · Complete response received, local playback (not live)') :
+                (zh ? '兼容模式 · 完整回复（非实时流式）' : 'Compatibility · Complete response (not live)')
+          ) : null}
+        </div>
+      ) : null}
       {refused ? null : (
         <ReplyArea
           message={message}
           view={view}
           streaming={streaming}
           hasResponse={!!responseText}
+          open={currentPlayback.open}
+          onOpenChange={onOpenChange}
+          animateOnMount={animateReply && !currentPlayback.skip}
+          finishStepPlayback={finishImmediately || currentPlayback.skip}
+          waitingForPlayback={waitingForPlayback}
+          onStepComplete={onStepComplete}
         />
       )}
-      {answer ? (
+      {answer && !waitingForPlayback ? (
         <Markdown
           className="ds-assistant-message-main-content"
+          article
           content={answer.markdown}
           loading={streaming}
+          finishImmediately={finishImmediately}
+          animateOnMount={animateReply}
+          playbackWindowMs={buffered ? Math.min(2500, Math.max(700, answerMarkdown.length * 24)) : undefined}
+          onPlaybackComplete={animateReply ? onAnswerComplete : undefined}
           cacheKey={message.id}
           disableLink={false}
           sources={view.sources}
@@ -88,6 +158,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       {notice?.presentation === 'response' ? (
         <Markdown
           className="ds-assistant-message-main-content"
+          article
           content={notice.text}
           loading={false}
           cacheKey={`${message.id}-template`}
@@ -140,12 +211,26 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
-      {streaming ? null : (
+      {playing ? (
+        <div className={styles.playbackActions}>
+          <Button size="s" variant="outlined" onClick={skipAnimation}>
+            {zh ? '跳过动画' : 'Skip animation'}
+          </Button>
+        </div>
+      ) : null}
+      {streaming || playing ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
+            <IconButton
+              icon={<TokenUsageIcon />}
+              tooltip={zh ? '本轮 Token 用量' : 'Token usage'}
+              tooltipPlacement="bottom"
+              onClick={() => setUsageOpen(true)}
+            />
             {copyText ? <CopyButton text={copyText} /> : null}
-            {responseText && !refused ? (
+            {responseText && !refused ? <IconButton icon={<FullscreenOutputIcon />} tooltip={zh ? '全屏查看输出' : 'Fullscreen output'} tooltipPlacement="bottom" onClick={() => setViewerOpen(true)} /> : null}
+            {responseText && !refused && canUsePrefill ? (
               <ReadAloudButton messageId={message.id} text={responseText} />
             ) : null}
             <IconButton
@@ -175,6 +260,81 @@ export const AssistantMessage = memo(function AssistantMessage({
           ) : null}
         </div>
       )}
+      {viewerOpen && responseText && !refused ? <OutputViewer source={responseText}
+        markdown={[answer?.markdown, notice?.presentation === 'response' ? notice.text : null].filter(Boolean).join('\n\n')}
+        sources={view.sources} onClose={() => setViewerOpen(false)} /> : null}
+      {usageOpen ? <TokenUsageDialog message={message} zh={zh} onClose={() => setUsageOpen(false)} /> : null}
     </div>
   )
 })
+
+const FullscreenOutputIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 2H2v4M10 2h4v4M2 10v4h4M14 10v4h-4" />
+  </svg>
+)
+
+/** Stacked token icon, not a currency amount. */
+const TokenUsageIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <ellipse cx="8" cy="4" rx="5.2" ry="2.2" />
+    <path d="M2.8 4v4c0 1.2 2.3 2.2 5.2 2.2S13.2 9.2 13.2 8V4M2.8 8v4c0 1.2 2.3 2.2 5.2 2.2s5.2-1 5.2-2.2V8" />
+  </svg>
+)
+
+const TokenUsageDialog = ({ message, zh, onClose }: {
+  message: AssistantMessageType; zh: boolean; onClose: () => void
+}) => {
+  const counts = message.usage?.reportedTokens
+  const format = (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? new Intl.NumberFormat(zh ? 'zh-CN' : 'en-US').format(value) : '—'
+  const rows = [
+    [zh ? '输入 Token（合计）' : 'Input tokens (total)', counts?.input],
+    [zh ? '缓存命中' : 'Cached input', counts?.cached],
+    [zh ? '缓存未命中 / 基础输入' : 'Uncached / base input', counts?.uncached],
+    [zh ? '缓存写入' : 'Cache write', counts?.cacheWrite],
+    [zh ? '输出 Token' : 'Output tokens', counts?.output],
+    [zh ? '其中：推理 Token' : 'Of which: reasoning tokens', counts?.reasoning],
+  ] as const
+  return (
+    <Modal title={zh ? '本轮 Token 用量' : 'Token usage'} closable onClose={onClose}
+      className={styles.usageModal} mainClassName={styles.usageMain}>
+      <div className={styles.usageModel}>{message.model ?? (zh ? '未知模型' : 'Unknown model')}</div>
+      <div className={styles.usageTotal}>
+        <span>{zh ? '总用量' : 'Total usage'}</span>
+        <strong>{format(counts?.total)} <small>tokens</small></strong>
+      </div>
+      <dl className={styles.usageRows}>
+        {rows.map(([label, value]) => (
+          <div key={label} className={styles.usageRow}>
+            <dt>{label}</dt>
+            <dd>{format(value)}{format(value) !== '—' ? <small> tokens</small> : null}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className={styles.usageFootnote}>
+        {zh ? '统计来自本轮 API 响应。— 表示未提供或无法确定，不代表 0。缓存与推理明细不重复计入总量。' :
+          'From the API response. — means unavailable or unknown, not zero. Cache and reasoning details are not added twice.'}
+      </p>
+      {!counts ? <p className={styles.usageFootnote}>{zh
+        ? (message.usage ? '此历史记录没有可核实的分项统计。' : '服务端未返回可用的 Token 统计。')
+        : (message.usage ? 'This older record has no verified token breakdown.' : 'The provider returned no usable token counts.')}</p> : null}
+      {message.status !== 'done' ? <p className={styles.usageFootnote}>{zh ? '请求未正常完成，用量可能不完整。' : 'Request did not finish normally; usage may be incomplete.'}</p> : null}
+    </Modal>
+  )
+}
+
+/** Elapsed waiting time, not an estimate of model completion. */
+const WaitingStatus = ({ startedAt, buffered, zh }: { startedAt: number; buffered: boolean; zh: boolean }) => {
+  const elapsed = () => Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+  const [seconds, setSeconds] = useState(elapsed)
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))), 1000)
+    return () => clearInterval(timer)
+  }, [startedAt])
+  return <span>{zh
+    ? (buffered ? '兼容模式 · 等待服务端返回完整回复（非实时流式）' : '等待服务端返回内容') + ' · 已等待 ' + seconds + ' 秒'
+    : (buffered ? 'Compatibility · Waiting for complete response (not live)' : 'Waiting for server response') + ' · ' + seconds + 's elapsed'}</span>
+}

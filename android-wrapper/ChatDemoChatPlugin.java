@@ -41,7 +41,7 @@ public class ChatDemoChatPlugin extends Plugin {
   private final ExecutorService io = Executors.newFixedThreadPool(MAX_STREAMS);
   private final AtomicBoolean destroyed = new AtomicBoolean();
   private final OkHttpClient client = new OkHttpClient.Builder()
-      .connectTimeout(30, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS)
+      .connectTimeout(30, TimeUnit.SECONDS).readTimeout(300, TimeUnit.SECONDS)
       .writeTimeout(120, TimeUnit.SECONDS).followRedirects(false)
       .followSslRedirects(false).retryOnConnectionFailure(false).build();
 
@@ -108,7 +108,9 @@ public class ChatDemoChatPlugin extends Plugin {
     Request request;
     try {
       Request.Builder builder = new Request.Builder().url(raw)
-          .header("Accept", "text/event-stream")
+          .header("Accept", "text/event-stream, application/json")
+          .header("Cache-Control", "no-cache")
+          .header("Accept-Encoding", "identity")
           .post(RequestBody.create(bytes, MediaType.get("application/json")));
       if (anthropic) builder.header("x-api-key", key).header("anthropic-version", "2023-06-01");
       else builder.header("Authorization", "Bearer " + key);

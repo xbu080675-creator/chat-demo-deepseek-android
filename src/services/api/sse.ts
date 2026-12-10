@@ -46,13 +46,15 @@ export class ServerSentEventDecoder {
   }
 
   /** 流结束：结尾的 CR 是完整的换行，其余未以空行结尾的事件按规范丢弃 */
-  end(): ServerSentEvent[] {
-    const event = this.buffer.endsWith('\r') ? this.processLine(this.buffer.slice(0, -1)) : null
+  end(allowTrailingFrame = false): ServerSentEvent[] {
+    const event = this.buffer.endsWith('\r') ? this.processLine(this.buffer.slice(0, -1)) :
+      allowTrailingFrame && this.buffer ? this.processLine(this.buffer) : null
+    const trailing = allowTrailingFrame ? this.dispatch() : null
     this.buffer = ''
     this.data = ''
     this.hasData = false
     this.eventType = ''
-    return event ? [event] : []
+    return [event, trailing].filter((item): item is ServerSentEvent => item !== null)
   }
 
   private processLine(line: string): ServerSentEvent | null {
@@ -104,7 +106,8 @@ export class ServerSentEventDecoder {
  */
 export async function* readServerSentEvents(
   stream: ReadableStream<Uint8Array>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  allowTrailingFrame = false
 ): AsyncGenerator<ServerSentEvent> {
   const reader = stream.getReader()
   const onAbort = () => {
@@ -121,7 +124,7 @@ export async function* readServerSentEvents(
       if (done) {
         finished = true
         yield* decoder.push(textDecoder.decode())
-        yield* decoder.end()
+        yield* decoder.end(allowTrailingFrame)
         return
       }
       yield* decoder.push(textDecoder.decode(value, { stream: true }))

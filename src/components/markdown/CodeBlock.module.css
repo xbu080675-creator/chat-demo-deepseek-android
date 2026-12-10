@@ -45,3 +45,71 @@
     height: 14px;
   }
 }
+
+/* One gutter row per source line. Keep the full Prism HTML intact so tokens
+   spanning multiple lines retain their highlighting. */
+.codeBody {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: stretch;
+  font: var(--dsl-code-block-content-font);
+  font-family: var(--ds-font-family-code);
+  line-height: 1.6;
+  border-radius: 0 0 var(--dsl-code-block-border-radius) var(--dsl-code-block-border-radius);
+  overflow: hidden;
+}
+.lineNumbers {
+  flex: 0 0 auto;
+  padding: 16px 9px 16px 12px;
+  min-width: 2ch;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+  border-right: 1px solid var(--dsw-alias-border-l2);
+  font: inherit;
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  pointer-events: none;
+}
+.lineNumbers > div { height: 1.6em; }
+.codeBody .codeScroll {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 16px 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  font: inherit;
+  line-height: inherit;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+.codeBody .codeScroll .codeText {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 1em !important;
+  line-height: inherit;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  tab-size: inherit;
+}
+.codeBody .codeScroll:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+
+.toolbar { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+.toolbar .button { padding-inline: 6px; }
+.lineNumbers { pointer-events: auto; }
+.lineNumbers > button { display: block; width: 100%; height: 1.6em; padding: 0; border: none; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: right; cursor: pointer; }
+.lineNumbers > button:active, .lineNumbers > button:focus-visible { color: var(--dsw-alias-brand-text); background: var(--dsw-alias-interactive-bg-hover); }

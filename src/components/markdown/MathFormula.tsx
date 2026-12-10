@@ -1,67 +1,64 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { ensureKatex, type Katex } from '../../services/markdown/katex.js'
 
-/** renderToString 外层包裹的标签，组件自己渲染外层，这里切掉 */
-const KATEX_WRAPPER = {
-  inline: ['<span class="katex">', '</span>'],
-  display: ['<span class="katex-display"><span class="katex">', '</span></span>'],
-} as const
+type MathHtmlResult =
+  | { html: string; renderMode: 'katex' }
+  | { html: string; renderMode: 'fallback' }
 
-type MathHtmlResult = {
-  html: string
-  renderMode: 'katex' | 'fallback'
-}
-
-const noop = () => {}
-
-/** KaTeX 渲染公式；出错时保留上次成功的结果（流式中公式未写完），没有则展示原文 */
+/** Render only the current formula. A partial/invalid formula must never
+ * display an earlier formula from a reused React component. */
 const useMathHtml = (input: string, isInline: boolean): MathHtmlResult => {
-  const previousResultRef = useRef<MathHtmlResult | null>(null)
-  const katexRef = useRef(ensureKatex())
-  const [katex, setKatex] = useState<Katex | null>(
-    katexRef.current instanceof Promise ? null : katexRef.current
-  )
-
+  const [katex, setKatex] = useState<Katex | null>(() => {
+    const renderer = ensureKatex()
+    // Attach a rejection handler immediately; the effect handles the result.
+    if (renderer instanceof Promise) { void renderer.catch(() => {}); return null }
+    return renderer
+  })
   useEffect(() => {
-    if (katexRef.current instanceof Promise) {
-      katexRef.current.then(setKatex, noop)
-    }
+    let active = true
+    Promise.resolve(ensureKatex()).then(
+      value => { if (active) setKatex(value) },
+      () => { /* preserve the original text when the renderer cannot load */ }
+    )
+    return () => { active = false }
   }, [])
-
-  return useMemo((): MathHtmlResult => {
-    if (!katex) {
-      return { html: input, renderMode: 'fallback' }
-    }
+  return useMemo<MathHtmlResult>(() => {
+    if (!katex) return { html: input, renderMode: 'fallback' }
     try {
-      const [prefix, suffix] = KATEX_WRAPPER[isInline ? 'inline' : 'display']
-      const html = katex
-        .renderToString(input, { throwOnError: true, strict: false, displayMode: !isInline })
-        .slice(prefix.length, -suffix.length)
-      const result = { html, renderMode: 'katex' } as const
-      previousResultRef.current = result
-      return result
+      // Preserve the complete KaTeX-generated wrapper and MathML accessibility.
+      const html = katex.renderToString(input, {
+        throwOnError: true, strict: false, trust: false, displayMode: !isInline,
+        maxExpand: 1000, maxSize: 20,
+      })
+      return { html, renderMode: 'katex' }
     } catch {
-      return previousResultRef.current ?? { html: input, renderMode: 'fallback' }
+      return { html: input, renderMode: 'fallback' }
     }
   }, [input, isInline, katex])
 }
 
+/** One overflow container, one native KaTeX display wrapper.
+ * The inner max-content track centers short formulas and left-aligns the
+ * scroll origin of wide formulas so neither edge becomes unreachable. */
+const DisplayMath = ({ result }: { result: MathHtmlResult }) => (
+  <span className="ds-markdown-math" tabIndex={0}>
+    {result.renderMode === 'katex' ? (
+      <span className="ds-math-track" dangerouslySetInnerHTML={{ __html: result.html }} />
+    ) : (
+      <span className="ds-math-fallback">{result.html}</span>
+    )}
+  </span>
+)
+
 export const MathBlock = memo(function MathBlock({ value }: { value: string }) {
-  const { html, renderMode } = useMathHtml(value, false)
-  if (renderMode === 'fallback') {
-    return <p className="ds-markdown-paragraph">{html}</p>
-  }
-  return (
-    <span className="katex-display ds-markdown-math">
-      <span className="katex" dangerouslySetInnerHTML={{ __html: html }}></span>
-    </span>
-  )
+  return <DisplayMath result={useMathHtml(value, false)} />
 })
 
-export const InlineMath = memo(function InlineMath({ value }: { value: string }) {
-  const { html, renderMode } = useMathHtml(value, true)
-  if (renderMode === 'fallback') {
-    return html
+export const InlineMath = memo(function InlineMath({ value, display = false }: { value: string; display?: boolean }) {
+  const result = useMathHtml(value, !display)
+  if (display) return <DisplayMath result={result} />
+  if (result.renderMode === 'fallback') {
+    return <span className="ds-math-fallback">{result.html}</span>
   }
-  return <span className="katex" dangerouslySetInnerHTML={{ __html: html }}></span>
+  return <span className="ds-inline-math" dangerouslySetInnerHTML={{ __html: result.html }} />
 })

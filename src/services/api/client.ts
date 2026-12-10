@@ -11,6 +11,7 @@ import type {
   FilePurpose,
   MessageStreamEvent,
   MessageUsage,
+  ReportedTokens,
   TextCitation,
 } from './types.js'
 
@@ -123,7 +124,7 @@ const genericChatRequest = async (url: string, apiKey: string, anthropic: boolea
     method: 'POST',
     headers: {
       ...(anthropic ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + apiKey }),
-      'Content-Type': 'application/json', Accept: 'text/event-stream',
+      'Content-Type': 'application/json', Accept: 'text/event-stream, application/json',
     },
     body, signal,
   })
@@ -219,7 +220,7 @@ export async function* streamMessage(
   const generic = provider.mode === 'anthropic'
   const response = generic
     ? await genericChatRequest(provider.baseUrl + '/messages', apiKey, true, JSON.stringify({
-        model: body.model, system: body.system, messages: plainMessages(body), max_tokens: 8192, stream: true,
+        model: body.model, system: body.system, messages: plainMessages(body), max_tokens: 8192, stream: provider.deliveryMode !== 'buffered',
         ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'budget' ? { thinking: { type: 'enabled', budget_tokens: 1024 } } : {}),
         ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'adaptive' ? { thinking: { type: 'adaptive' } } : {}),
         ...(body.tools.some(tool => tool.type === 'deepseek_web_search') && searchModeFor(provider) === 'anthropic-web'
@@ -231,17 +232,21 @@ export async function* streamMessage(
         body: JSON.stringify({ ...body, stream: true }), signal,
       })
   const contentType = response.headers.get('Content-Type') ?? ''
+  if (generic && /(?:application\/json|\+json)/i.test(contentType)) {
+    yield* playCompleteResponse(response, body, signal, true)
+    return
+  }
   if (!response.body || !contentType.toLowerCase().includes('text/event-stream')) {
     if (generic) {
       await response.body?.cancel().catch(() => {})
       throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
-        ? 'POST /messages · 服务端没有返回 SSE 流式响应'
-        : 'POST /messages · Expected an SSE response')
+        ? 'POST /messages · 服务端没有返回 SSE 或完整 JSON；可在 API 设置切换兼容模式后手动重试'
+        : 'POST /messages · Expected SSE or complete JSON; try compatibility mode manually')
     }
     throw await readErrorResponse(response, 'protocol', '')
   }
   let genericUsage: MessageUsage | undefined
-  for await (const { event: eventName, data } of readServerSentEvents(response.body, signal)) {
+  for await (const { event: eventName, data } of readServerSentEvents(response.body, signal, generic)) {
     let payload: unknown
     try {
       payload = JSON.parse(data)
@@ -258,18 +263,24 @@ export async function* streamMessage(
     }
     const normalized = generic ? normalizeAnthropicEvent(payload, genericUsage) : payload
     const event = readMessageEvent(normalized)
-    if (generic && event?.type === 'message_start') genericUsage = event.message.usage
-    if (generic && event?.type === 'message_delta') genericUsage = event.usage ?? genericUsage
+    if (event?.type === 'message_start') {
+      if (!generic && event.message.usage) event.message.usage = { ...event.message.usage, reportedTokens: normalizeUsage(event.message.usage)?.reportedTokens }
+      genericUsage = event.message.usage
+    }
+    if (event?.type === 'message_delta') {
+      if (!generic && event.usage) event.usage = { ...event.usage, reportedTokens: normalizeUsage(event.usage, genericUsage)?.reportedTokens }
+      genericUsage = event.usage ?? genericUsage
+    }
     if (!event) {
       continue
     }
-    yield event
+    yield generic && event.type === 'message_start' ? { ...event, deliveryMode: 'stream' } : event
     if (event.type === 'message_stop') {
       return
     }
   }
   // 服务端没有提供错误内容时保持为空，不推测断流原因。
-  throw new ApiError('interrupted', '')
+  throw new ApiError('interrupted', useSettings.getState().locale === 'zh-CN' ? '连接在模型结束事件前中断；已接收内容保留。可切换兼容模式后手动重试。' : 'Connection ended before the final event. Received text is kept; try compatibility mode manually.')
 }
 
 const plainMessages = (body: CreateMessageRequest) => body.messages.flatMap((message): {role: 'user' | 'assistant'; content: string}[] => {
@@ -286,18 +297,59 @@ const plainMessages = (body: CreateMessageRequest) => body.messages.flatMap((mes
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
 
-const tokenCount = (value: unknown, fallback = 0) =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback
+const reportedCount = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 
-// Standard Anthropic usage often omits cache fields; output updates omit input usage.
+const withTotal = (counts: ReportedTokens): ReportedTokens => ({
+  ...counts,
+  total: counts.total ?? (counts.input !== undefined && counts.output !== undefined
+    ? counts.input + counts.output : undefined),
+})
+
+// Anthropic-style input_tokens excludes cache reads and writes. Do not
+// invent a cache split or an input total when the endpoint omits fields.
 const normalizeUsage = (value: unknown, previous?: MessageUsage): MessageUsage | undefined => {
   const data = asRecord(value)
   if (!data) return previous
+  const old = previous?.reportedTokens
+  const uncached = reportedCount(data.input_tokens) ?? old?.uncached
+  const cached = reportedCount(data.cache_read_input_tokens) ?? old?.cached
+  const cacheWrite = reportedCount(data.cache_creation_input_tokens) ?? old?.cacheWrite
+  const output = reportedCount(data.output_tokens) ?? old?.output
+  const input = uncached !== undefined && cached !== undefined && cacheWrite !== undefined
+    ? uncached + cached + cacheWrite : undefined
+  const counts = withTotal({ input, output, uncached, cached, cacheWrite })
+  if (!Object.values(counts).some(v => v !== undefined)) return previous
   return {
-    input_tokens: tokenCount(data.input_tokens, previous?.input_tokens),
-    output_tokens: tokenCount(data.output_tokens, previous?.output_tokens),
-    cache_creation_input_tokens: tokenCount(data.cache_creation_input_tokens, previous?.cache_creation_input_tokens),
-    cache_read_input_tokens: tokenCount(data.cache_read_input_tokens, previous?.cache_read_input_tokens),
+    input_tokens: uncached ?? 0,
+    output_tokens: output ?? 0,
+    cache_creation_input_tokens: cacheWrite ?? 0,
+    cache_read_input_tokens: cached ?? 0,
+    reportedTokens: counts,
+  }
+}
+
+// OpenAI-style prompt_tokens includes cached tokens. Never add cache hits
+// or reasoning tokens to totals a second time.
+const normalizeOpenAIUsage = (value: unknown): MessageUsage | undefined => {
+  const data = asRecord(value)
+  if (!data) return undefined
+  const input = reportedCount(data.prompt_tokens)
+  const output = reportedCount(data.completion_tokens)
+  const candidate = reportedCount(asRecord(data.prompt_tokens_details)?.cached_tokens)
+    ?? reportedCount(data.prompt_cache_hit_tokens)
+  const cached = input !== undefined && candidate !== undefined && candidate > input ? undefined : candidate
+  const miss = reportedCount(data.prompt_cache_miss_tokens)
+  const uncached = miss ?? (input !== undefined && cached !== undefined ? input - cached : undefined)
+  const reasoning = reportedCount(asRecord(data.completion_tokens_details)?.reasoning_tokens)
+  const counts = withTotal({ input, output, cached, uncached, reasoning, total: reportedCount(data.total_tokens) })
+  if (!Object.values(counts).some(v => v !== undefined)) return undefined
+  return {
+    input_tokens: uncached ?? input ?? 0,
+    output_tokens: output ?? 0,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: cached ?? 0,
+    reportedTokens: counts,
   }
 }
 
@@ -351,16 +403,21 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     JSON.stringify({ model: body.model, messages: [
       ...(body.system ? [{ role: 'system', content: body.system }] : []),
       ...plainMessages(body),
-    ], stream: true,
+    ], stream: provider.deliveryMode !== 'buffered',
+      ...(provider.deliveryMode !== 'buffered' && provider.requestUsage ? { stream_options: { include_usage: true } } : {}),
       ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'effort' ? { reasoning_effort: 'medium' } : {}),
       ...(body.thinking.type === 'enabled' && reasoningModeFor(provider) === 'thinking' ? { thinking: { type: 'enabled' } } : {}),
       ...(body.tools.some(tool => tool.type === 'deepseek_web_search') && searchModeFor(provider) === 'openai-web' ? { web_search_options: {} } : {}),
     }), signal)
+  if (/(?:application\/json|\+json)/i.test(response.headers.get('Content-Type') ?? '')) {
+    yield* playCompleteResponse(response, body, signal, false)
+    return
+  }
   if (!response.body || !response.headers.get('Content-Type')?.toLowerCase().includes('text/event-stream')) {
     await response.body?.cancel().catch(() => {})
     throw new ApiError('protocol', useSettings.getState().locale === 'zh-CN'
-      ? 'POST /chat/completions · 服务端没有返回 SSE 流式响应'
-      : 'POST /chat/completions · Expected an SSE response')
+      ? 'POST /chat/completions · 服务端没有返回 SSE 或完整 JSON；可在 API 设置切换兼容模式后手动重试'
+      : 'POST /chat/completions · Expected SSE or complete JSON; try compatibility mode manually')
   }
   let started = false
   let nextIndex = 0
@@ -369,7 +426,7 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
   let finished = false
   let reason: 'end_turn' | 'max_tokens' | 'tool_use' | 'refusal' = 'end_turn'
   let usage: import('./types.js').MessageUsage | undefined
-  for await (const { data } of readServerSentEvents(response.body, signal)) {
+  for await (const { data } of readServerSentEvents(response.body, signal, true)) {
     if (data.trim() === '[DONE]') { finished = true; break }
     let chunk: OpenAIChunk
     try {
@@ -383,16 +440,9 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     }
     if (!started) {
       started = true
-      yield { type: 'message_start', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
+      yield { type: 'message_start', deliveryMode: 'stream', message: { id: chunk.id ?? 'chat', model: chunk.model ?? body.model } }
     }
-    if (chunk.usage) {
-      const cached = tokenCount(chunk.usage.prompt_tokens_details?.cached_tokens)
-      usage = {
-        input_tokens: Math.max(0, tokenCount(chunk.usage.prompt_tokens) - cached),
-        cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
-        output_tokens: tokenCount(chunk.usage.completion_tokens),
-      }
-    }
+    if (chunk.usage) usage = normalizeOpenAIUsage(chunk.usage) ?? usage
     const choice = chunk.choices?.[0]
     if (!choice) continue
     const reasoning = choice.delta?.reasoning_content ?? choice.delta?.reasoning
@@ -431,8 +481,79 @@ async function* streamOpenAI(apiKey: string, body: CreateMessageRequest, signal:
     }
   }
   if (signal.aborted) throw signal.reason
-  if (!started || !finished) throw new ApiError('interrupted', 'SSE stream ended before completion')
+  if (!started || !finished) throw new ApiError('interrupted', useSettings.getState().locale === 'zh-CN' ? 'SSE 在结束前断开；已接收内容保留。可切换兼容模式后手动重试。' : 'SSE ended before completion. Received text is kept; try compatibility mode manually.')
   if (active !== null) yield { type: 'content_block_stop', index }
+  yield { type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage }
+  yield { type: 'message_stop' }
+}
+
+/** JSON compatibility path: never issue a second request. Playback is local, not model timing. */
+async function* playCompleteResponse(response: Response, body: CreateMessageRequest, signal: AbortSignal, anthropic: boolean): AsyncGenerator<MessageStreamEvent> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new ApiError('protocol', 'Missing JSON body')
+  const decoder = new TextDecoder()
+  const parts: string[] = []
+  let bytes = 0
+  try {
+    while (true) {
+      if (signal.aborted) throw signal.reason
+      const chunk = await reader.read()
+      if (chunk.done) break
+      bytes += chunk.value.byteLength
+      if (bytes > 16 * 1024 * 1024) throw new ApiError('protocol', 'JSON response exceeds 16 MiB')
+      parts.push(decoder.decode(chunk.value, { stream: true }))
+    }
+    parts.push(decoder.decode())
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  if (signal.aborted) throw signal.reason
+  let parsed: unknown
+  try { parsed = JSON.parse(parts.join('')) } catch { throw new ApiError('protocol', 'Invalid or incomplete JSON response') }
+  if (isErrorBody(parsed)) throw new ApiError('stream', parsed.error.message)
+  const root = asRecord(parsed)
+  if (!root) throw new ApiError('protocol', 'Invalid JSON response')
+  const choice = Array.isArray(root.choices) ? asRecord(root.choices[0]) : null
+  const msg = anthropic ? root : asRecord(choice?.message)
+  if (!msg) throw new ApiError('protocol', 'Missing complete message')
+  const blocks: { kind: 'text' | 'thinking'; value: string; citations: TextCitation[] }[] = []
+  const add = (kind: 'text' | 'thinking', value: unknown, annotations?: unknown) => {
+    if (typeof value !== 'string' || !value) return
+    const citations = Array.isArray(annotations) ? annotations.map(normalizeCitation).filter((item): item is TextCitation => item !== null) : []
+    blocks.push({ kind, value, citations })
+  }
+  if (anthropic) {
+    if (Array.isArray(msg.content)) for (const raw of msg.content) {
+      const block = asRecord(raw)
+      if (block?.type === 'text') add('text', block.text, block.citations)
+      if (block?.type === 'thinking') add('thinking', block.thinking)
+    }
+  } else {
+    add('thinking', msg.reasoning_content ?? msg.reasoning)
+    add('text', msg.content, msg.annotations)
+  }
+  const stop = anthropic ? root.stop_reason : choice?.finish_reason
+  const reason = stop === 'length' || stop === 'max_tokens' ? 'max_tokens' :
+    stop === 'content_filter' || stop === 'refusal' ? 'refusal' :
+    stop === 'tool_calls' || stop === 'tool_use' || stop === 'pause_turn' ? 'tool_use' : 'end_turn'
+  if (!blocks.length && reason === 'end_turn') throw new ApiError('protocol', 'Complete response contains no supported text')
+  const usage = anthropic ? normalizeUsage(root.usage) : normalizeOpenAIUsage(root.usage)
+  yield { type: 'message_start', deliveryMode: 'buffered', message: {
+    id: typeof root.id === 'string' ? root.id : 'buffered',
+    model: typeof root.model === 'string' ? root.model : body.model,
+  } }
+  // The response is already complete. Commit it without artificial network
+  // delays; the presentation layer owns animation, skip and playback timing.
+  for (let index = 0; index < blocks.length; index++) {
+    if (signal.aborted) throw signal.reason
+    const block = blocks[index]
+    yield { type: 'content_block_start', index, content_block: block.kind === 'thinking'
+      ? { type: 'thinking', thinking: block.value, signature: '' } : { type: 'text', text: block.value } }
+    for (const citation of block.citations) yield { type: 'content_block_delta', index, delta: { type: 'citations_delta', citation } }
+    yield { type: 'content_block_stop', index }
+  }
+  if (signal.aborted) throw signal.reason
   yield { type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage }
   yield { type: 'message_stop' }
 }

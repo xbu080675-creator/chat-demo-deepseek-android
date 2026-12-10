@@ -270,6 +270,7 @@ const createReply = (): AssistantMessage => {
     model: currentModel(),
     thinking,
     search,
+    ...(useSettings.getState().provider.deliveryMode === 'buffered' ? { deliveryMode: 'buffered' as const } : {}),
     prefix: useSettings.getState().provider.mode === 'deepseek',
     status: 'pending',
     blocks: [],
@@ -725,6 +726,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
     status: 'pending',
     stopReason: undefined,
     stopDetails: undefined,
+    usage: undefined,
     error: undefined,
   }
   updateReply(sessionId, reply)
@@ -982,7 +984,7 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
   })
 
 /**
- * 请求并消费流：先补齐附件的 serverId，再发请求；流式增量按动画帧刷新内存，完成、失败或停止后落盘。
+ * 请求并消费流：先补齐附件的 serverId，再发请求；流式增量合并后定时刷新内存，完成、失败或停止后落盘。
  * 补传失败时回复记为 upload 错误，可重试。
  * 服务端判定 file_id 失效时重新补传后重发，退避重试且次数有上限，超过则按原始报错收尾。
  */
@@ -1004,10 +1006,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   }
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
-  let frame = 0
+  let frame: ReturnType<typeof setTimeout> | null = null
   const flush = () => {
-    cancelAnimationFrame(frame)
-    frame = 0
+    if (frame !== null) clearTimeout(frame)
+    frame = null
     updateReply(sessionId, reply)
   }
   streamFlushes.set(sessionId, flush)
@@ -1074,7 +1076,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           if (document.visibilityState === 'hidden') {
             flush()
           } else {
-            frame ||= requestAnimationFrame(flush)
+            frame ??= setTimeout(flush, 50)
           }
         }
         reply = settleReply(reply, 'done', Date.now())
@@ -1128,7 +1130,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   } finally {
     titleRequests.delete(controller)
     streamFlushes.delete(sessionId)
-    cancelAnimationFrame(frame)
+    if (frame !== null) clearTimeout(frame)
     updateReply(sessionId, reply)
     set((state) => ({
       streaming: Object.fromEntries(

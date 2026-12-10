@@ -1,44 +1,96 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-/** 两次更新的最长间隔 */
-const MAX_WAIT = 2000
-/** 上次渲染耗时的倍数，过了这段时间才允许下次更新 */
-const TIME_CONSUMING_RATE = 2
+// Presentation only: the store retains the complete received text. Never
+// delay network consumption or manufacture text that has not arrived.
+const BASE_INTERVAL = 24
+const FINISH_WINDOW = 700
 
-/**
- * 流式过程中按渲染耗时节流 Markdown 内容的更新：
- * 更新输出时记录开始时间，提交后按耗时 × TIME_CONSUMING_RATE（不超过 MAX_WAIT）
- * 算出下次允许更新的时间点；新内容在到期时更新，连续输入合并为最新内容。
- * 关闭节流时直接返回最新内容。
- */
-export const useThrottleMarkdownRender = (content: string, enable: boolean) => {
-  // 首次渲染从挂载时开始计时
-  const startRef = useRef(performance.now())
-  const updatableAtRef = useRef(0)
-  const [output, setOutput] = useState(content)
+// Advance by Unicode code points, never split a surrogate pair.
+export const revealPrefix = (text: string, offset: number, count: number): string => {
+  let end = offset
+  for (let i = 0; i < count && end < text.length; i++) {
+    const code = text.codePointAt(end)
+    end += code !== undefined && code > 0xffff ? 2 : 1
+  }
+  return text.slice(0, end)
+}
 
-  useEffect(() => {
-    const now = performance.now()
-    updatableAtRef.current =
-      now + Math.min(MAX_WAIT, (now - startRef.current) * TIME_CONSUMING_RATE)
+export const useThrottleMarkdownRender = (content: string, enable: boolean, finishImmediately = false, animateOnMount = false, playbackWindowMs = FINISH_WINDOW) => {
+  const [output, setOutput] = useState(() => enable || animateOnMount ? '' : content)
+  const shown = useRef(output)
+  const latest = useRef({ content, enable, finishImmediately, playbackWindowMs })
+  latest.current = { content, enable, finishImmediately, playbackWindowMs }
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wasLive = useRef(enable || animateOnMount)
+  const finishBy = useRef(0)
+  const renderStarted = useRef<number | null>(null)
+  const renderCost = useRef(0)
+
+  useLayoutEffect(() => {
+    if (renderStarted.current !== null) {
+      renderCost.current = renderCost.current * 0.65 + (performance.now() - renderStarted.current) * 0.35
+      renderStarted.current = null
+    }
   }, [output])
 
   useEffect(() => {
-    if (!enable) {
+    const cancel = () => {
+      if (timer.current !== null) clearTimeout(timer.current)
+      timer.current = null
+    }
+    const paint = (next: string) => {
+      if (next === shown.current) return
+      shown.current = next
+      renderStarted.current = performance.now()
+      setOutput(next)
+    }
+    if (enable) {
+      wasLive.current = true
+      finishBy.current = 0
+    } else if (wasLive.current && !finishBy.current) {
+      finishBy.current = performance.now() + playbackWindowMs
+    }
+    const bypass = () => document.visibilityState === 'hidden' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (finishImmediately || bypass() || (!enable && !wasLive.current)) {
+      cancel()
+      wasLive.current = enable
+      paint(content)
       return
     }
-    const update = () => {
-      startRef.current = performance.now()
-      setOutput(content)
+    // Keep one playback timer alive even when network chunks arrive rapidly.
+    const tick = () => {
+      timer.current = null
+      const target = latest.current
+      const now = performance.now()
+      const remaining = target.content.length - shown.current.length
+      if (target.finishImmediately || bypass() ||
+          !target.content.startsWith(shown.current) ||
+          (!target.enable && finishBy.current > 0 && now >= finishBy.current)) {
+        paint(target.content)
+      } else if (remaining > 0) {
+        // Usually one character per tick; accelerate a burst or a large
+        // backlog instead of letting playback fall seconds behind the model.
+        const interval = Math.min(120, Math.max(BASE_INTERVAL, renderCost.current * 2.5))
+        const budget = target.enable ? Math.max(800, target.playbackWindowMs) : Math.max(interval, finishBy.current - now)
+        const count = Math.max(1, Math.ceil(remaining * interval / budget))
+        paint(revealPrefix(target.content, shown.current.length, count))
+      }
+      if (shown.current !== target.content) {
+        const interval = Math.min(120, Math.max(BASE_INTERVAL, renderCost.current * 2.5))
+        timer.current = setTimeout(tick, interval)
+      } else if (!target.enable) {
+        wasLive.current = false
+      }
     }
-    const delay = updatableAtRef.current - performance.now()
-    if (delay <= 0) {
-      update()
-      return
-    }
-    const timer = setTimeout(update, delay)
-    return () => clearTimeout(timer)
-  }, [content, enable])
+    if (timer.current === null) tick()
+  }, [content, enable, finishImmediately, playbackWindowMs])
 
-  return enable ? output : content
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = null
+  }, [])
+
+  // Historical messages, interruption and stop render immediately.
+  return finishImmediately || (!enable && !wasLive.current) ? content : output
 }

@@ -1,11 +1,11 @@
+import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
   IconChevronDownOutline14,
-  IconChevronRightOutline14,
   IconCheckedOutline14,
   IconCloseFill14,
   IconLinkOutline16,
@@ -58,14 +58,38 @@ export const ReplyArea = memo(function ReplyArea({
   view,
   streaming,
   hasResponse,
+  open,
+  onOpenChange,
+  animateOnMount,
+  finishStepPlayback,
+  waitingForPlayback,
+  onStepComplete,
 }: {
   message: AssistantMessage
   view: ReplyView
   streaming: boolean
   hasResponse: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  animateOnMount: boolean
+  finishStepPlayback: boolean
+  waitingForPlayback: boolean
+  onStepComplete: (key: string, text: string) => void
 }) {
   useTranslate()
-  const [open, setOpen] = useState(true)
+  const zh = useSettings(state => state.locale === 'zh-CN')
+  const stepsId = useId()
+  const hasSteps = view.steps.length > 0
+  const expanded = open || !(message.thinking ?? view.steps.some((step) => step.type === 'thinking'))
+  const [keepSteps, setKeepSteps] = useState(true)
+  useEffect(() => {
+    if (expanded) {
+      setKeepSteps(true)
+      return
+    }
+    const timer = setTimeout(() => setKeepSteps(false), 200)
+    return () => clearTimeout(timer)
+  }, [expanded])
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
@@ -73,22 +97,33 @@ export const ReplyArea = memo(function ReplyArea({
   }
   // 未记录请求开关时，按是否有思考内容显示标题。
   const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
-  const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
+  const title = thinking ? (waitingForPlayback ? (zh ? '思考内容显示中…' : 'Displaying reasoning…') : message.deliveryMode === 'buffered' ? (zh ? '思考摘要 / 内容（本地回放）' : 'Reasoning content (local playback)') : getAreaTitle(view, streaming, Date.now(), hasResponse)) : null
   const stopped = !streaming && !hasResponse
   return (
     <div className={styles.area}>
       {title ? (
-        <div className={styles.title} onClick={() => setOpen((value) => !value)}>
+        <button
+          type="button"
+          className={styles.title}
+          disabled={!hasSteps}
+          aria-expanded={hasSteps ? open : undefined}
+          aria-controls={hasSteps ? stepsId : undefined}
+          onClick={() => onOpenChange(!open)}
+        >
           <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
             <IconThinkOutline16 />
           </span>
-          <span className={clsx(styles.titleText, titleActive && styles.shimmer)}>{title}</span>
-          {open ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
-        </div>
+          <span className={clsx(styles.titleText, (titleActive || waitingForPlayback) && styles.shimmer)}>{title}</span>
+          {hasSteps ? (
+            <span className={clsx(styles.chevron, !open && styles.chevronClosed)}>
+              <IconChevronDownOutline14 />
+            </span>
+          ) : null}
+        </button>
       ) : null}
-      {open || !title ? (
+      <div id={stepsId} className={clsx(styles.stepsPanel, expanded && styles.stepsPanelOpen)} aria-hidden={!expanded}>
         <div className={styles.steps}>
-          {view.steps.map((step, index) => (
+          {(expanded || keepSteps) && view.steps.map((step, index) => (
             <StepItem
               key={stepKey(step, index)}
               step={step}
@@ -96,10 +131,13 @@ export const ReplyArea = memo(function ReplyArea({
               sources={view.sources}
               streaming={streaming}
               isLast={index === view.steps.length - 1}
+              animateOnMount={animateOnMount}
+              finishStepPlayback={finishStepPlayback || !expanded}
+              onStepComplete={onStepComplete}
             />
           ))}
         </div>
-      ) : null}
+      </div>
     </div>
   )
 })
@@ -109,19 +147,35 @@ const stepKey = (step: Step, index: number) =>
     ? step.key
     : `${step.type}-${index}`
 
+export const getStepPlaybackText = (step: Step): string | null =>
+  step.type === 'thinking' ? step.blocks.map(block => block.thinking).join('') :
+    step.type === 'text' ? step.markdown : null
+
 const StepItem = ({
   step,
   message,
   sources,
   streaming,
   isLast,
+  animateOnMount,
+  finishStepPlayback,
+  onStepComplete,
 }: {
   step: Step
   message: AssistantMessage
   sources: Source[]
   streaming: boolean
   isLast: boolean
+  animateOnMount: boolean
+  finishStepPlayback: boolean
+  onStepComplete: (key: string, text: string) => void
 }) => {
+  const text = getStepPlaybackText(step) ?? ''
+  const key = step.type === 'thinking' || step.type === 'text' ? step.key : null
+  const notifyComplete = useCallback(() => {
+    if (key !== null) onStepComplete(key, text)
+  }, [key, text, onStepComplete])
+  const onPlaybackComplete = animateOnMount && !finishStepPlayback ? notifyComplete : undefined
   switch (step.type) {
     case 'thinking': {
       const lastBlock = step.blocks.at(-1)
@@ -130,26 +184,35 @@ const StepItem = ({
       return (
         <ContentItem isLast={isLast} active={thinking}>
           <Markdown
-            content={step.blocks.map((block) => block.thinking).join('')}
+            content={text}
             loading={thinking}
+            finishImmediately={finishStepPlayback || message.status === 'stopped' || message.status === 'error'}
+            animateOnMount={animateOnMount}
+            playbackWindowMs={message.deliveryMode === 'buffered' ? Math.min(2500, Math.max(700, text.length * 24)) : undefined}
+            onPlaybackComplete={onPlaybackComplete}
             cacheKey={`${message.id}-${step.key}`}
             disableLink
           />
         </ContentItem>
       )
     }
-    case 'text':
+    case 'text': {
       return (
         <ContentItem isLast={isLast} active={false}>
           <Markdown
-            content={step.markdown}
+            content={text}
             loading={streaming && isLast}
+            finishImmediately={finishStepPlayback || message.status === 'stopped' || message.status === 'error'}
+            animateOnMount={animateOnMount}
+            playbackWindowMs={message.deliveryMode === 'buffered' ? Math.min(2500, Math.max(700, text.length * 24)) : undefined}
+            onPlaybackComplete={onPlaybackComplete}
             cacheKey={`${message.id}-${step.key}`}
             disableLink={false}
             sources={sources}
           />
         </ContentItem>
       )
+    }
     case 'search':
       return <SearchRow step={step} message={message} streaming={streaming} isLast={isLast} />
     case 'open':

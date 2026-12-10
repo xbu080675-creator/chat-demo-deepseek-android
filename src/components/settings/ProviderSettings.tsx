@@ -18,6 +18,9 @@ export const ProviderSettings = () => {
   const [model, setModel] = useState(current.model)
   const [reasoningMode, setReasoningMode] = useState(reasoningModeFor(current))
   const [searchMode, setSearchMode] = useState(searchModeFor(current))
+  const [deliveryMode, setDeliveryMode] = useState<'stream' | 'buffered'>(current.deliveryMode ?? 'stream')
+  const [mathFormatting, setMathFormatting] = useState(current.mathFormatting !== false)
+  const [requestUsage, setRequestUsage] = useState(current.requestUsage === true)
   const [key, setKey] = useState('')
   const [ids, setIds] = useState(cachedIds)
   const [query, setQuery] = useState('')
@@ -49,7 +52,7 @@ export const ProviderSettings = () => {
   const save = () => {
     if (disabled) return
     try {
-      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode })
+      const next = normalizeProvider({ ...endpoint(), model, reasoningMode, searchMode, deliveryMode, requestUsage, mathFormatting })
       const apiKey = credential()
       // A manual ID remains usable for endpoints that do not expose /models.
       if (!loaded && !window.confirm(zh ? '尚未成功获取模型列表。确认手动保存此 API 和模型？' : 'The model list has not been loaded. Save this API and model manually?')) return
@@ -71,6 +74,8 @@ export const ProviderSettings = () => {
           setMode(value)
           setReasoningMode(value === 'openai' ? 'effort' : value === 'anthropic' ? 'budget' : 'none')
           setSearchMode('none')
+          setDeliveryMode('stream')
+          setRequestUsage(false)
           setBase(value === 'deepseek' ? DEFAULT_PROVIDER.baseUrl : value === 'openai' ? 'https://api.openai.com/v1' : 'https://api.anthropic.com/v1')
           setModel(value === 'deepseek' ? DEFAULT_PROVIDER.model : '')
           setKey(''); resetList()
@@ -95,6 +100,29 @@ export const ProviderSettings = () => {
       </> : null}
       <label>Model ID<input disabled={disabled} value={model} onChange={e => setModel(e.target.value)} placeholder={zh ? '从列表选择或手动输入' : 'Select or enter manually'} autoComplete="off" /></label>
       {mode !== 'deepseek' ? <>
+        <label>{zh ? '回复传输模式' : 'Response delivery'}
+          <select disabled={disabled} value={deliveryMode} onChange={e => setDeliveryMode(e.target.value === 'buffered' ? 'buffered' : 'stream')}>
+            <option value="stream">{zh ? '真实流式（SSE）' : 'Live streaming (SSE)'}</option>
+            <option value="buffered">{zh ? '兼容模式（完整接收后本地逐步显示）' : 'Compatibility (receive all, then local playback)'}</option>
+          </select>
+        </label>
+        <small>{zh ? '兼容模式不是实时生成。真实流式若收到完整 JSON，将直接本地播放；断流或接口拒绝时不会自动重发，以免重复计费。' : 'Compatibility mode is not live generation. A complete JSON response in streaming mode is played locally. Failed requests are never automatically resent.'}</small>
+        {mode === 'openai' && deliveryMode === 'stream' ? (
+          <label>{zh ? '请求流式 Token 统计' : 'Request streaming token usage'}
+            <select disabled={disabled} value={requestUsage ? 'on' : 'off'} onChange={e => setRequestUsage(e.target.value === 'on')}>
+              <option value="off">{zh ? '关闭（兼容旧中转站）' : 'Off (legacy proxy compatibility)'}</option>
+              <option value="on">stream_options.include_usage</option>
+            </select>
+            <small>{zh ? '仅在中转站支持时开启。关闭也会读取服务端主动返回的用量；不支持此参数时可关闭后手动重试。' : 'Enable only for supported endpoints. Unsolicited usage is still read when off. Disable and retry manually if rejected.'}</small>
+          </label>
+        ) : null}
+        <label>{zh ? '数学公式排版' : 'Mathematical formatting'}
+          <select disabled={disabled} value={mathFormatting ? 'on' : 'off'} onChange={e => setMathFormatting(e.target.value === 'on')}>
+            <option value="on">{zh ? '优先标准 LaTeX（推荐）' : 'Prefer standard LaTeX (recommended)'}</option>
+            <option value="off">{zh ? '不添加排版提示' : 'Do not add formatting guidance'}</option>
+          </select>
+          <small>{zh ? '向模型发送数学排版偏好，不改写已生成的内容。模型可能不遵循提示。' : 'Sends a formatting preference to the model; does not rewrite generated content. The model may not follow it.'}</small>
+        </label>
         <label>{zh ? '深度思考协议' : 'Reasoning protocol'}
           <select disabled={disabled} value={reasoningMode} onChange={e => setReasoningMode(e.target.value as ReasoningMode)}>
             <option value="none">{zh ? '不发送思考参数' : 'No reasoning parameter'}</option>
