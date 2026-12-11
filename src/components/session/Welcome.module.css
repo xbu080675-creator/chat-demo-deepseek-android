@@ -73,3 +73,5 @@
   .greeting svg { color: var(--dsw-alias-brand-primary); }
   .caveat { font-size: 10px; padding: 5px 0 0; }
 }
+
+.greeting{flex-direction:column;gap:14px}.greeting>span{font-size:clamp(17px,4.4vw,23px);font-weight:500;line-height:1.5}

@@ -4,28 +4,40 @@
   "license": "CC-BY-NC-SA-4.0",
   "files": [
     {
-      "path": "dsh-pet/assets/main-character.png",
-      "name": "idle.png",
-      "sha": "b522aaebfbe2ffe6e5ad584e207c07774af2fb54",
-      "size": 1175558
+      "path": "dsh-pet/assets/webm/待机呼吸休闲.webm",
+      "name": "idle",
+      "sha": "fd64a428a2be1d3b4ff6cd7f9867dfe978ba0bbb",
+      "size": 441437
     },
     {
-      "path": "dsh-pet/assets/preview/gongzuozhuangtai-manglu-dianan.gif",
-      "name": "working.gif",
-      "sha": "16e18cd4d6458b3923b3abbbe4a13798512a09a2",
-      "size": 627629
+      "path": "dsh-pet/assets/webm/工作状态-忙碌点按.webm",
+      "name": "typing",
+      "sha": "32bc6dbf65a7f1afa403520c3dd37980ca353e5f",
+      "size": 475613
     },
     {
-      "path": "dsh-pet/assets/preview/gongzuozhuangtai-queyue-qingzhu.gif",
-      "name": "done.gif",
-      "sha": "3b4f41e0e92971dc3b21e6ab35853c72b8b47fa8",
-      "size": 633926
+      "path": "dsh-pet/assets/webm/工作状态-雀跃庆祝.webm",
+      "name": "happy",
+      "sha": "edd6645a8ee9b222c720fb20cfff3b715e92db9b",
+      "size": 488024
     },
     {
-      "path": "dsh-pet/assets/preview/gongzuozhuangtai-chuitou-tanqi-maohan.gif",
-      "name": "error.gif",
-      "sha": "d1e725542f4d0b09bfafc16642290c6b48842970",
-      "size": 312719
+      "path": "dsh-pet/assets/webm/工作状态-垂头叹气冒汗.webm",
+      "name": "error",
+      "sha": "653ef82b71d52faa1d26a014afb7764f778926f7",
+      "size": 198937
+    },
+    {
+      "path": "dsh-pet/assets/webm/工作状态-思考冒泡.webm",
+      "name": "thinking",
+      "sha": "51bc3bb2fb894e6f1499974d62a3d93592f91859",
+      "size": 408849
+    },
+    {
+      "path": "dsh-pet/assets/webm/工作状态-原地踱步张望.webm",
+      "name": "notification",
+      "sha": "7b9459a1efdf4155f5ddd3beb07936fcc5c8a7ed",
+      "size": 471725
     }
   ]
 }

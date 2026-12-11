@@ -125,7 +125,10 @@ jobs:
           pnpm type
           pnpm test
           pnpm build
-          python3 scripts/fetch-mascot.py dist/mascot
+          python3 -m venv "$RUNNER_TEMP/mascot-venv"
+          "$RUNNER_TEMP/mascot-venv/bin/pip" install Pillow==11.3.0
+          command -v ffmpeg && command -v ffprobe
+          "$RUNNER_TEMP/mascot-venv/bin/python" scripts/fetch-mascot.py dist/mascot
           test -f dist/index.html
           test -f dist/LICENSE
 
