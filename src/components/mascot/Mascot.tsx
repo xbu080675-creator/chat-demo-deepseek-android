@@ -14,13 +14,13 @@ export function SpriteView({pack,state='idle',compact=false}:{pack:ImportedPack|
     const ctx=el.getContext('2d');if(!ctx)return
     let active=true,frame=0,last=0,raf=0,loaded=false
     const media=matchMedia('(prefers-reduced-motion: reduce)')
-    const size=compact?40:160
+    const size=compact?88:160
     const ratio=Math.min(3,devicePixelRatio||1);el.width=size*ratio;el.height=size*ratio
     const image=new Image()
     const blob=pack?.sheets[anim.sheet]
     const url=blob?URL.createObjectURL(blob):'./mascot/'+anim.sheet
     const draw=()=>{
-      ctx.clearRect(0,0,el.width,el.height);ctx.imageSmoothingEnabled=!manifest.pixelArt
+      ctx.clearRect(0,0,el.width,el.height);ctx.imageSmoothingEnabled=!manifest.pixelArt;ctx.imageSmoothingQuality='high'
       const scale=Math.min(el.width/manifest.canvas.w,el.height/manifest.canvas.h)
       const ox=el.width/2-manifest.anchor.x*scale,oy=el.height-manifest.anchor.baseline*scale
       const n=anim.frames[frame].i

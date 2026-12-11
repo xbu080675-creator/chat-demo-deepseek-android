@@ -17,11 +17,15 @@ export type HarnessPlatformInfo = {
   lastConversation?: string
   sessionKind?: 'created'|'resumed'|''
   chatCompletedAt?: number
+  chatActivity?: 'thinking'|'working'
+  toolState?: string
+  toolRequestId?: string
   testedProfile?: { id: string; baseUrl: string; mode: string; model: string }
 }
 
 type NativeHarness = {
   platformInfo: () => Promise<HarnessPlatformInfo>
+  answerReadTool?: (options:{requestId:string;allow:boolean}) => Promise<void>
   installAndCheck?: () => Promise<HarnessPlatformInfo>
   cancelCheck?: () => Promise<HarnessPlatformInfo>
   checkProvider?: (options: {profileId: string; baseUrl: string; mode: string; model: string; confirmed: boolean}) => Promise<HarnessPlatformInfo>
@@ -52,4 +56,8 @@ export async function cancelHarnessCheck(): Promise<HarnessPlatformInfo | null> 
 export async function startProviderCheck(profile: {profileId: string; baseUrl: string; mode: string; model: string}): Promise<HarnessPlatformInfo | null> {
   const native = nativeHarness()
   return native?.checkProvider ? validate(await native.checkProvider({...profile, confirmed: true})) : null
+}
+
+export async function answerHarnessReadTool(requestId:string,allow:boolean):Promise<void>{
+  const native=nativeHarness();if(!native?.answerReadTool)throw Error('TOOL_APPROVAL_UNAVAILABLE');await native.answerReadTool({requestId,allow})
 }

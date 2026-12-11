@@ -8,7 +8,7 @@ import {
   IconThinkOutline14,
 } from '../base/icons.js'
 import { setSearch, setThinking, setChatEngine, usesSystemKeyVault, useSettings, reasoningModeFor, searchModeFor } from '../../services/settings.js'
-import { readHarnessPlatform, type HarnessPlatformInfo } from '../../services/harness/platform.js'
+import { readHarnessPlatform, answerHarnessReadTool, type HarnessPlatformInfo } from '../../services/harness/platform.js'
 import { Mascot } from '../mascot/Mascot.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { useOpticalStage } from '../../app/useOpticalStage.js'
@@ -61,12 +61,19 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const engine=useSettings(s=>s.chatEngine)
   const allStreaming=useChatStore(s=>Object.keys(s.streaming).length>0)
   const [harness,setHarness]=useState<HarnessPlatformInfo|null>(null)
+  const [readTool,setReadTool]=useState(false)
+  const [approvalBusy,setApprovalBusy]=useState(false)
   const android=usesSystemKeyVault()
   const currentHarness=harness?.lastConversation===sessionId?harness:null
   const recentMascot=Boolean(currentHarness?.chatCompletedAt&&Date.now()-currentHarness.chatCompletedAt<8000)
   useEffect(()=>{if(!android)return;let active=true;const poll=()=>void readHarnessPlatform().then(v=>{if(active)setHarness(v)}).catch(()=>{});poll();const timer=window.setInterval(poll,1500);return()=>{active=false;window.clearInterval(timer)}},[android])
   const nativeTools = engine==='direct'&&provider.mode === 'deepseek'
   const zh = useSettings((state) => state.locale === 'zh-CN')
+  const canReadTool=android&&engine==='harness'&&provider.mode==='openai'&&provider.deliveryMode!=='buffered'&&!thinking&&!search
+  useEffect(()=>{if(!canReadTool)setReadTool(false)},[canReadTool])
+  const toolState=currentHarness?.toolState??''
+  const toolLabels:Record<string,[string,string]>={'awaiting-approval':['等待单次批准','Waiting for approval'],running:['SDK 正在读取运行信息','SDK reading runtime info'],'result-received':['已收到真实工具结果，等待模型总结','Actual tool result received; awaiting summary'],done:['读取工具已完成','Read tool completed'],rejected:['已拒绝读取','Read rejected'],expired:['批准已超时','Approval expired'],cancelled:['读取已取消','Read cancelled'],error:['工具调用失败','Tool call failed'],'not-used':['本轮模型未调用工具','No tool call this turn']}
+  const approve=async(allow:boolean)=>{if(!currentHarness?.toolRequestId||approvalBusy)return;setApprovalBusy(true);try{await answerHarnessReadTool(currentHarness.toolRequestId,allow);setHarness(await readHarnessPlatform())}catch{showToast(zh?'批准已失效，请刷新状态':'Approval expired; refresh state')}finally{setApprovalBusy(false)}}
   const canThink = nativeTools || reasoningModeFor(provider) !== 'none'
   const canSearch = engine==='harness'?searchModeFor(provider)==='openai-web':nativeTools || searchModeFor(provider) !== 'none'
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -162,9 +169,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
       return
     }
     // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
-    if (!ensureApiKey() || !sendMessage(sessionId)) {
+    if (!ensureApiKey() || !sendMessage(sessionId,readTool&&canReadTool)) {
       return
     }
+    setReadTool(false)
     stopReadAloud()
     if (isMobile) {
       textareaRef.current?.blur()
@@ -182,6 +190,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
         }
       }}
     >
+      {android&&engine==='harness'&&sessionId!==null?<Mascot state={toolState==='awaiting-approval'&&currentHarness?.chatState==='running'?'waiting':currentHarness?.chatState==='running'?(currentHarness.chatActivity==='thinking'?'thinking':'working'):recentMascot&&currentHarness?.chatState==='done'?'done':recentMascot&&currentHarness?.chatState==='error'?'error':'idle'} compact/>:null}
       {android?<div className="agent-engine-bar">
         <button type="button" className="agent-engine-pill" disabled={allStreaming||importingHistory||Boolean(harness?.busy)}
           aria-label={zh?'切换聊天引擎':'Switch chat engine'}
@@ -191,8 +200,9 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             setChatEngine('harness')
           }}>{engine==='harness'?'Harness ↔':zh?'普通聊天 ↔':'Direct ↔'}</button>
         <span role="status">{engine==='harness'?(currentHarness?.chatState==='running'?(zh?'正在生成':'Generating'):currentHarness?.sessionKind==='resumed'?(zh?'SDK 会话已恢复':'SDK session resumed'):currentHarness?.sessionKind==='created'?(zh?'SDK 会话已创建':'SDK session created'):(zh?'Agent 文本模式':'Agent text mode')):(zh?'直接 API':'Direct API')}</span>
-        {engine==='harness'&&currentHarness?.chatState==='running'?<Mascot state="working" compact/>:engine==='harness'&&recentMascot&&currentHarness?.chatState==='done'?<Mascot state="done" compact/>:engine==='harness'&&recentMascot&&currentHarness?.chatState==='error'?<Mascot state="error" compact/>:null}
+        {canReadTool&&!allStreaming&&!importingHistory?<button type="button" className="agent-engine-pill" aria-pressed={readTool} onClick={()=>{if(!readTool&&!window.confirm(zh?'本轮允许模型请求读取临时运行环境信息；真正读取前仍需批准。最多两次模型请求，可能计费。':'Allow a read request for temporary runtime information this turn. Approval is still required; up to two paid model requests.'))return;setReadTool(!readTool)}}>{readTool?(zh?'只读已选':'Read selected'):(zh?'只读工具':'Read tool')}</button>:null}
       </div>:null}
+      {engine==='harness'&&toolState&&toolLabels[toolState]&&(currentHarness?.chatState==='running'||recentMascot)?<div className="agent-tool-card" role="status"><strong>read · {zh?'运行环境信息':'Runtime information'}</strong><small>{toolLabels[toolState][zh?0:1]}</small>{toolState==='awaiting-approval'&&currentHarness?.chatState==='running'?<><small>{zh?'仅 chatdemo-runtime-info.txt（本轮临时文件），包含 Node 版本、平台及架构。允许后结果会发送给当前模型 API。':'Only this turn’s temporary chatdemo-runtime-info.txt (Node version, platform, architecture). Approval sends the result to the current model API.'}</small><div><button type="button" disabled={approvalBusy} onClick={()=>void approve(false)}>{zh?'拒绝':'Reject'}</button><button type="button" disabled={approvalBusy} onClick={()=>void approve(true)}>{zh?'允许一次':'Allow once'}</button></div></>:null}</div>:null}
       <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
       <div className={styles.textareaWrapper}>
         <textarea

@@ -216,22 +216,25 @@ export async function* streamMessage(
   apiKey: string,
   body: CreateMessageRequest,
   signal: AbortSignal,
-  conversationId?: string
+  conversationId?: string,
+  readTool = false
 ): AsyncGenerator<MessageStreamEvent> {
   const settings = useSettings.getState()
   const provider = settings.provider
+  if(readTool&&(settings.chatEngine!=='harness'||provider.mode!=='openai'))throw new ApiError('protocol','Read tool requires Harness with OpenAI-compatible SSE')
   if(settings.chatEngine==='harness'){
     const zh=settings.locale==='zh-CN'
     const unsupported=()=>new ApiError('protocol',zh?'Harness 当前仅支持兼容 SSE 协议、已配置的模型推理和 OpenAI 原生搜索；请检查档案设置，不支持附件、续写或 JSON 兼容模式。':'Harness supports compatible SSE, configured reasoning and native OpenAI web search; no attachments, prefill or buffered mode.')
     if((provider.mode!=='openai'&&provider.mode!=='anthropic')||provider.deliveryMode==='buffered'||hasFile(body)||body.messages.at(-1)?.role!=='user')throw unsupported()
     const thinking=body.thinking.type==='enabled',search=body.tools.some(t=>t.type==='deepseek_web_search')
+    if(readTool&&(thinking||search))throw new ApiError('protocol',zh?'只读工具测试暂需关闭深度思考和联网搜索。':'Disable reasoning and web search for the read tool test.')
     if(thinking&&reasoningModeFor(provider)==='none'||search&&searchModeFor(provider)!=='openai-web')throw unsupported()
     const messages=plainMessages(body)
     if(messages.at(-1)?.role!=='user')throw unsupported()
     const prompt=JSON.stringify({system:body.system,messages})
     if(new TextEncoder().encode(prompt).length>131072)throw new ApiError('protocol',zh?'Harness 文本上下文过长，请开启新会话。':'Harness text context is too long; start a new chat.')
     try {
-      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt,thinking,search,conversationId},signal,{usage: value=>provider.mode==='anthropic'?normalizeUsage(value):normalizeOpenAIUsage(value),citation:normalizeCitation})
+      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt,thinking,search,conversationId,readTool},signal,{usage: value=>provider.mode==='anthropic'?normalizeUsage(value):normalizeOpenAIUsage(value),citation:normalizeCitation})
     } catch(error) {
       if(signal.aborted)throw error
       throw new ApiError('stream',error instanceof Error?error.message:String(error))
