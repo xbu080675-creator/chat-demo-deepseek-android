@@ -173,7 +173,18 @@ jobs:
           cp "$RUNNER_TEMP/harness-bundle/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS,ROOTFS-SHA256SUMS} "$GITHUB_WORKSPACE/runtime-source/"
           cp android-wrapper/harness/RUNTIME.md "$GITHUB_WORKSPACE/runtime-source/"
           cp android-wrapper/harness/vendor/proot-build/LICENSE "$app/src/main/assets/harness/PROOT-BUILD-LICENSE.txt"
-          printf '\\nandroid { packagingOptions { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ["**/libproot*.so"] } } }\\n' >> "$app/build.gradle"
+          cat >> "$app/build.gradle" <<'GRADLE'
+
+          android {
+              packagingOptions {
+                  jniLibs {
+                      useLegacyPackaging = true
+                      keepDebugSymbols += ["**/libproot*.so"]
+                  }
+              }
+          }
+          GRADLE
+          tail -n 12 "$app/build.gradle"
       - name: Retain corresponding PRoot and talloc sources and runtime provenance
         if: github.ref == 'refs/heads/integration/harness-android'
         uses: actions/upload-artifact@v4
