@@ -102,6 +102,13 @@ jobs:
             package.json
             pnpm-lock.yaml
 
+      - name: Test guest file copy on host JVM
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/runtime-file-tests"
+          javac -d "$RUNNER_TEMP/runtime-file-tests" android-wrapper/RuntimeFiles.java android-wrapper/harness/RuntimeFilesTest.java
+          java -cp "$RUNNER_TEMP/runtime-file-tests" io.github.xbu080675.chatdemo.RuntimeFilesTest
+
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4
         with:
