@@ -185,3 +185,6 @@ v0.0.30 构建 48699459549 成功，签名 APK artifact 约 520 MB；Android 16 
 
 ## 16. v0.0.36 — 分类设置与 DSH Go 资源格式兼容
 用户真机截图指出 v0.0.35 欢迎页误用了白底三视图；本版不再使用该图。构建期从固定已授权 dsh-pet WebM 解码透明帧，验证透明通道和角点，转换为 schema 1 pack.json 与 PNG 精灵图。按 DSH Go 公开 pack.json 结构独立实现播放器、ZIP 导入/预览/启用/恢复默认、边界与尺寸检查、IndexedDB 持久化；不复制 DSH Go 专属素材、品牌或 AGPL 代码，不执行资源包代码。设置按模型/API、Harness、个性化、通用、安全与设备、数据、关于分类；费用、高级协议折叠，删除不再是主按钮；旧 data 深链接仍跳模型/API，Harness 快捷入口跳运行环境。保留签名、密钥、聊天记录、固定运行时。导入目前只兼容吉祥物 PNG 精灵包，不宣称兼容全部主题、字体或 Live2D。CI 与真机待验收；完整 Agent 工具、MCP、深度搜索仍未完成。
+
+### 16.1 v0.0.36 构建修复
+构建 48727078874 固定运行时通过，TypeScript 检查、45 项测试、Rspack 编译均成功；失败原因是 runner 缺少 ffprobe，旧 `command -v ffmpeg && command -v ffprobe` 在 bash 的 AND-list 语义下未可靠中止。将动画依赖安装、FFmpeg/libvpx 检查及实际资源转换分为独立 CI 步骤，按需 apt 安装 ffmpeg（含 ffprobe），严格失败检查，新增资源源文件及转换脚本触发构建。仍保持原透明度校验、资源摘要、签名、版本号和运行时 pin；新构建与真机待验证。

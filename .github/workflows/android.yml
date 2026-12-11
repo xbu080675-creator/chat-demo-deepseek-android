@@ -14,6 +14,8 @@ on:
       - 'src/**'
       - 'android-wrapper/**'
       - 'tests/**'
+      - 'assets/mascot/**'
+      - 'scripts/fetch-mascot.py'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'tsconfig.json'
@@ -125,12 +127,35 @@ jobs:
           pnpm type
           pnpm test
           pnpm build
-          python3 -m venv "$RUNNER_TEMP/mascot-venv"
-          "$RUNNER_TEMP/mascot-venv/bin/pip" install Pillow==11.3.0
-          command -v ffmpeg && command -v ffprobe
-          "$RUNNER_TEMP/mascot-venv/bin/python" scripts/fetch-mascot.py dist/mascot
           test -f dist/index.html
           test -f dist/LICENSE
+
+      - name: Install mascot conversion dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -o Acquire::Retries=3
+            sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 ffmpeg
+          fi
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version
+          ffprobe -version
+          decoders=$(ffmpeg -hide_banner -decoders)
+          grep -Eq '[[:space:]]libvpx[[:space:]]' <<< "$decoders"
+          grep -Eq '[[:space:]]libvpx-vp9[[:space:]]' <<< "$decoders"
+          python3 -m venv "$RUNNER_TEMP/mascot-venv"
+          "$RUNNER_TEMP/mascot-venv/bin/pip" install --disable-pip-version-check Pillow==11.3.0
+
+      - name: Convert and verify licensed mascot sprite assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mascot-venv/bin/python" scripts/fetch-mascot.py dist/mascot
+          test -s dist/mascot/pack.json
+          test -s dist/mascot/idle.png
+          test -s dist/mascot/ATTRIBUTION.md
 
       - name: Set up Java
         uses: actions/setup-java@v5
