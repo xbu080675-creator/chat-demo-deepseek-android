@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {parseSkillName,validateLibrary,retrieveKnowledge,mcpConfig,shellCommands} from '../src/services/harness/extensions.ts'
+import {parseSkillName,validateLibrary,retrieveKnowledge,mcpConfig,shellCommands,validateMcpDiscovery} from '../src/services/harness/extensions.ts'
 test('recognizes a local SKILL.md and rejects traversal names',()=>{
  assert.equal(parseSkillName('---\nname: sample-skill\ndescription: Test\n---\nHello'),'sample-skill')
  assert.throws(()=>parseSkillName('---\nname: ../secret\ndescription: Test\n---'))
@@ -15,4 +15,10 @@ test('requires explicit HTTPS MCP endpoint and exact names',()=>{
  for(const url of ['http://example.com/mcp','https://a:b@example.com/mcp','https://example.com/mcp?token=x'])assert.throws(()=>mcpConfig(url,'lookup'))
  assert.throws(()=>mcpConfig('https://example.com/mcp','../bad'))
  assert.ok(shellCommands.includes('node --version'));assert.ok(!shellCommands.includes('sh'))
+})
+
+test('MCP discovery validates names and bounded descriptions without trusting tool instructions',()=>{
+ const data={server:'fixture',protocol:'2025-06-18',tools:[{name:'lookup',description:'Look up a record'}]};assert.deepEqual(validateMcpDiscovery(data),data)
+ assert.throws(()=>validateMcpDiscovery({...data,tools:[...data.tools,...data.tools]}))
+ assert.throws(()=>validateMcpDiscovery({...data,tools:[{name:'../bad',description:''}]}))
 })

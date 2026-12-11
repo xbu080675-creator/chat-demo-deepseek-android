@@ -319,6 +319,9 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 ### 15.7 多文件工作区、实际检索和可选预算（未交付）
 - 本地文档库增加独立 document 类型，UTF-8 单文件64 KiB，最多选8份且总计256 KiB，私有 WebView 存储；每轮按显式选择创建只读别名副本 documents/doc-*.txt，不发送未选择文件。真实 SDK glob/grep 限定 documents 目录，分页 read 允许 offset/limit，拒绝跨目录、任意路径、修改输入，单次审批预览真实参数。真实 SDK fixture 扩展至技能/知识库、文件发现、正文搜索及分页读取；待 CI 验证实际 ripgrep 在目标环境可用性。MCP 配置可本地保存、载入、删除，不自动连接，仍不支持凭据及 stdio。工作区可选4或8次工具调用、5或9次模型请求，原生及 SDK/前端超时同步，默认4。仍非完整通用工作区，任意文件写入、Shell 隔离、ADB 配对及深度搜索未解决；未交付测试 APK。
 
+### 15.8 MCP 连接检查和工具发现（未交付）
+- 工作区 MCP 增加用户主动发起的原生 HTTPS Streamable HTTP initialize/initialized/tools/list 流程、JSON/SSE 响应、会话 ID 与协议版本、有限分页、连接/响应预算和结束清理；不执行 tools/call，不发送聊天或本地文件，不跟随重定向。发现结果仅展示工具名称与短描述，用户显式勾选最多12项；实际任务仍由上游 MCP Manager 连接并调用。保留手工配置；认证、stdio 和多服务器并行仍待。新增实际 SDK 与本地 MCP HTTP fixture 的发现、调用、结果进入下一轮模型测试（本地测试不放宽 Android HTTPS 约束）。上轮真实 glob/grep/分页 Linux 与 ARM64 通过；本轮测试尚待核验。无版本交付。
+
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
 首个受限工具实验：用户单轮显式选择只读模式（OpenAI Chat Completions SSE、关闭思考/原生搜索），原生 relay 仅透传上游真实 SDK read schema，缓冲完整工具参数，强制唯一调用 read(file_path=chatdemo-runtime-info.txt)，用户单次批准后才转给 SDK；文件在本轮隔离临时 SDK 工作区创建，内容是实际 Node 版本、process.platform/arch。第二次模型 POST 必须含实际 SDK tool result 与对应 call ID，拒绝其他工具/路径/参数，不自动重发，最多2次请求；拒绝/超时/停止结束本轮。工具模式暂缓流式正文至每轮完整校验；不展示未经汇总的多轮 usage/费用；SDK 临时会话不复用普通会话镜像，后续正常聊天按历史匹配决定重建。原生 UI 显示真实批准和结果状态（暂不作为持久工具消息）；Linux fixture 新增真实 SDK read -> 文件结果 -> 第二次模型调用验收，未等同 Android native gate 或真实网关验证。非通用工具、非任意文件访问、非设备控制，PRoot 仍非安全沙箱。原签名、包名、vault、固定 runtime pin 不变。工具调用、用户审批、拒绝、超时及真机回归均须实测。

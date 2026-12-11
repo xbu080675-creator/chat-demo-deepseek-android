@@ -93,3 +93,20 @@ export function saveMcpPresets(presets:McpPreset[]):void{
   const safe=presets.map(v=>{if(!v.name.trim()||v.name.length>80)throw Error('MCP_PRESET_INVALID');const cfg=mcpConfig(v.url,v.tools.join(','));return {name:v.name.trim(),url:cfg.mcpUrl!,tools:cfg.mcpTools!}})
   localStorage.setItem(MCP_KEY,JSON.stringify(safe))
 }
+
+export type McpDiscoveredTool={name:string;description:string}
+export type McpDiscovery={server:string;protocol:string;tools:McpDiscoveredTool[]}
+export function validateMcpDiscovery(data:unknown):McpDiscovery{
+  if(!data||typeof data!=='object')throw Error('MCP_DISCOVERY_INVALID')
+  const v=data as Record<string,unknown>
+  if(typeof v.server!=='string'||v.server.length>120||typeof v.protocol!=='string'||!Array.isArray(v.tools)||v.tools.length>128)throw Error('MCP_DISCOVERY_INVALID')
+  const seen=new Set<string>()
+  const tools=v.tools.map(t=>{if(!t||typeof t.name!=='string'||! /^[A-Za-z0-9_-]{1,40}$/.test(t.name)||seen.has(t.name)||typeof t.description!=='string'||t.description.length>400)throw Error('MCP_DISCOVERY_INVALID');seen.add(t.name);return {name:t.name,description:t.description}})
+  return {server:v.server,protocol:v.protocol,tools}
+}
+export async function discoverMcp(url:string):Promise<McpDiscovery>{
+  const cfg=mcpConfig(url,'placeholder')
+  const native=(window as Window & {Capacitor?:{Plugins?:{ChatDemoHarness?:{discoverMcp?:(options:{url:string})=>Promise<unknown>}}}}).Capacitor?.Plugins?.ChatDemoHarness
+  if(!native?.discoverMcp)throw Error('MCP_DISCOVERY_UNAVAILABLE')
+  return validateMcpDiscovery(await native.discoverMcp({url:cfg.mcpUrl!}))
+}

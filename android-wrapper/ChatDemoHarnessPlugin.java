@@ -164,6 +164,16 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
     return new org.json.JSONObject(input.toString());
   }
+  private final java.util.concurrent.atomic.AtomicBoolean discoveringMcp=new java.util.concurrent.atomic.AtomicBoolean();
+  @PluginMethod public void discoverMcp(PluginCall call){
+    if(!discoveringMcp.compareAndSet(false,true)){call.reject("MCP_DISCOVERY_BUSY");return;}
+    String url=call.getString("url","");
+    new Thread(()->{
+      try{org.json.JSONObject result=new HarnessMcpDiscovery(url).discover();call.resolve(new JSObject(result.toString()));}
+      catch(Exception e){String code=e.getMessage();call.reject(code!=null&&code.matches("MCP_[A-Z0-9_]{1,50}")?code:"MCP_DISCOVERY_FAILED");}
+      finally{discoveringMcp.set(false);}
+    },"harness-mcp-discovery").start();
+  }
   @PluginMethod public synchronized void startChat(PluginCall call){
     String id=call.getString("requestId",""),profileId=call.getString("profileId",""),base=call.getString("baseUrl",""),
       mode=call.getString("mode",""),model=call.getString("model",""),prompt=call.getString("prompt",""),conversation=call.getString("conversationId","");

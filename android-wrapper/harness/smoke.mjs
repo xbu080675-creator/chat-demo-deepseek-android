@@ -19,7 +19,7 @@ const { DeepSeekHarness } = await import(pathToFileURL(join(install,'node_module
 const root = await mkdtemp(join(tmpdir(),'chatdemo-dsh-smoke-'))
 const calls = []
 const receivedPrompts = []
-let readFixture=false,readFixtureCalls=0,extensionFixture=false,extensionFixtureCalls=0;
+let readFixture=false,readFixtureCalls=0,extensionFixture=false,extensionFixtureCalls=0,mcpFixture=false,mcpFixtureCalls=0,mcpRemoteCalls=0;
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'A'.repeat(43)
@@ -32,8 +32,22 @@ const server = createServer(async (req,res) => {
       if (size > 2*1024*1024) throw Error('fixture input limit')
       chunks.push(chunk)
     }
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     const pathname = new URL(req.url, 'http://127.0.0.1').pathname
+    if(pathname==='/mcp-fixture'){
+      if(req.method==='GET'||req.method==='DELETE'){res.writeHead(405).end();return}
+      const msg=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      assert.equal(msg.jsonrpc,'2.0')
+      if(msg.method==='notifications/initialized'){res.writeHead(202).end();return}
+      let result
+      if(msg.method==='initialize')result={protocolVersion:msg.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'mobile-fixture',version:'1.0'}}
+      else if(msg.method==='tools/list')result={tools:[{name:'lookup',description:'Return a fixed fixture record',inputSchema:{type:'object',properties:{query:{type:'string'}},required:['query']}}]}
+      else if(msg.method==='tools/call'){
+        assert.equal(msg.params.name,'lookup');assert.equal(msg.params.arguments.query,'mobile-test');mcpRemoteCalls++
+        result={content:[{type:'text',text:'MOBILE_MCP_REAL_RESULT'}]}
+      }else{res.writeHead(400).end();return}
+      res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({jsonrpc:'2.0',id:msg.id,result}));return
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     const anthropic = pathname === '/anthropic/v1/messages'
     const openai = pathname === '/openai/v1/chat/completions'
     if (req.method !== 'POST' || !(anthropic || openai) || body.model !== model ||
@@ -47,6 +61,20 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'content-type':'text/event-stream'})
     const data = value => res.write('data: '+JSON.stringify(value)+'\n\n')
     const event = value => res.write('event: '+value.type+'\ndata: '+JSON.stringify(value)+'\n\n')
+    if(mcpFixture&&openai){
+      const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_mcp',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
+      mcpFixtureCalls++
+      if(mcpFixtureCalls===1){
+        assert.ok(body.tools.some(t=>t.function?.name==='mcp__mobile__lookup'),'real MCP schema registered')
+        data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_mcp_lookup',type:'function',function:{name:'mcp__mobile__lookup',arguments:JSON.stringify({query:'mobile-test'})}}]}));data(chunk({},'tool_calls'))
+      }else{
+        assert.equal(mcpFixtureCalls,2)
+        const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_mcp_lookup')
+        assert.ok(result&&JSON.stringify(result.content).includes('MOBILE_MCP_REAL_RESULT'),'real remote MCP result')
+        data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))
+      }
+      res.write('data: [DONE]\n\n');res.end();return
+    }
     if(extensionFixture&&openai){
       const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_extension',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
       extensionFixtureCalls++
@@ -225,6 +253,21 @@ try {
     })
     assert.equal(extensionFixtureCalls,6);assert.match(extensionOutput,/CHATDEMO_REAL_API_PASS/)
     console.log('actual SDK skill -> knowledge -> glob -> grep -> paginated read PASS')
+    extensionFixture=false;mcpFixture=true
+    // Actual upstream MCP manager against a local deterministic HTTP transport.
+    // Production Android endpoint validation continues to require HTTPS.
+    const mcpHome=join(root,'mcp-home'),mcpWorkspace=join(root,'mcp-workspace'),mcpPatch=join(root,'mcp-fixture.patch.yml')
+    await mkdir(mcpHome);await mkdir(mcpWorkspace)
+    const mcpProvider='chatdemo-mcp-fixture'
+    await writeFile(mcpPatch,JSON.stringify([{id:'llm-pi-ai',config:{providers:{[mcpProvider]:{displayName:'Local MCP fixture',apiKeyEnv:'CHATDEMO_FIXTURE_KEY',api:'openai-completions',baseURL:'http://127.0.0.1:'+port+'/openai/v1',models:[{id:model,input:['text'],contextWindow:8192,maxTokens:512}]}}}},{id:'mcp-manager',config:{servers:{mobile:{transport:'streamable-http',url:'http://127.0.0.1:'+port+'/mcp-fixture',enabled:true,toolLoading:'eager',startupTimeoutMs:15000,toolCallTimeoutMs:30000,reconnect:{enabled:false}}}}}]),{mode:0o600})
+    const mcpHarness=new DeepSeekHarness({profile:'sdk',dshHome:mcpHome,processCwd:mcpWorkspace,cwd:mcpWorkspace,patches:[mcpPatch],provider:mcpProvider,model,maxTokens:128,approvalRequests:true,onUserQuestion:async()=>({cancelled:true}),initializeTimeoutMs:45000,requestTimeoutMs:45000,shutdownTimeoutMs:10000,env:{PATH:process.env.PATH,HOME:mcpHome,TMPDIR:root,LANG:'C.UTF-8',DSH_TELEMETRY_DISABLED:'1',CHATDEMO_FIXTURE_KEY:key}})
+    try{
+      mcpHarness.client.start();mcpHarness.client.onRequest(async(method,params)=>method==='approval/request'?{outcome:params?.toolName==='mcp__mobile__lookup'?'allowed-once':'rejected'}:{cancelled:true})
+      await mcpHarness.start();const result=await mcpHarness.run('Call the mobile lookup tool with query mobile-test.')
+      assert.equal(result.finalResponse,marker);assert.equal(mcpFixtureCalls,2);assert.equal(mcpRemoteCalls,1)
+      console.log('actual SDK MCP initialize -> tools/list -> tools/call -> model continuation PASS')
+    }finally{await mcpHarness.close()}
+    mcpFixture=false
     for (const transcript of receivedPrompts.slice(4,6)) {
       assert.ok(transcript.includes('中文上下文'))
       assert.ok(transcript.includes('fixture answer'))
