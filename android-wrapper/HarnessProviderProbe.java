@@ -140,6 +140,7 @@ final class HarnessProviderProbe implements AutoCloseable {
   }
   JSONObject config() throws Exception {
     JSONObject result=new JSONObject().put("port",server.getLocalPort()).put("token",token).put("model",model).put("protocol",protocol);
+    if(readTool)result.put("workspaceRoot",HarnessToolPolicy.WORKSPACE_ROOT);
     if(mcpRelay!=null)result.put("mcpRelayUrl",mcpRelay.endpoint());if(researchKey!=null)result.put("researchEnabled",true);return result;
   }
   String status(){return status;}

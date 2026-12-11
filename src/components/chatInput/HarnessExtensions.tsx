@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,validateShellCommand,validateMcpBearer,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
+import { newLibraryId,loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,validateShellCommand,validateMcpBearer,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
 import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
 import { LocalAdbPanel } from './LocalAdbPanel.js'
 import styles from './ChatInput.module.css'
@@ -28,8 +28,8 @@ export function HarnessExtensionsPanel({zh,query,shellVerified,value,onChange}:{
   const update=(next:LibraryEntry[])=>{saveLibrary(next);setEntries(next)}
   const add=async(file:File,kind:LibraryEntry['kind'])=>{
     if(busy)return;setBusy(true);setError('')
-    try{const data=await (kind==='document'?readDocumentFile(file):readWorkspaceText(file)),entry:LibraryEntry={...data,id:crypto.randomUUID(),kind,...(kind==='skill'?{skillName:parseSkillName(data.text)}:{})};update([...entries,entry])}
-    catch{setError(zh?'导入失败：检查 UTF-8、8 KiB 上限、24 项库容量及 Skill frontmatter。':'Import failed: check UTF-8, 8 KiB limit, 24-item library and skill frontmatter.')}
+    try{const data=await (kind==='document'?readDocumentFile(file):readWorkspaceText(file)),entry:LibraryEntry={...data,id:newLibraryId(),kind,...(kind==='skill'?{skillName:parseSkillName(data.text)}:{})};update([...entries,entry])}
+    catch{setError(kind==='document'?(zh?'文档导入失败：检查 UTF-8、64 KiB 上限及24项库容量。':'Document import failed: check UTF-8, 64 KiB limit and 24-item library.'): (zh?'导入失败：检查 UTF-8、8 KiB 上限、24 项库容量及 Skill frontmatter。':'Import failed: check UTF-8, 8 KiB limit, 24-item library and skill frontmatter.'))}
     finally{setBusy(false)}
   }
   const remove=(entry:LibraryEntry)=>{try{update(entries.filter(e=>e.id!==entry.id));onChange({...value,skillName:undefined,skillText:undefined,knowledgeText:undefined,outputSeed:value.outputSeed===entry.text?undefined:value.outputSeed,documents:value.documents?.filter(d=>d.alias!=='doc-'+entry.id+'.txt').length?value.documents.filter(d=>d.alias!=='doc-'+entry.id+'.txt'):undefined})}catch{setError(zh?'删除失败':'Delete failed')}}

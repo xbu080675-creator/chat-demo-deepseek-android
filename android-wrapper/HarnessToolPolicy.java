@@ -10,6 +10,8 @@ import java.util.*;
  */
 final class HarnessToolPolicy {
   static final int MAX_CALLS=4, MAX_ROUNDS=MAX_CALLS+1, MAX_OUTPUT_BYTES=16384;
+  // The native launcher binds a fresh private /tmp for every tool-mode invocation.
+  static final String WORKSPACE_ROOT="/tmp/chatdemo-workspace";
   static final String RUNTIME="chatdemo-runtime-info.txt", INPUT="chatdemo-selected-input.txt", OUTPUT="chatdemo-output.txt";
   static final class Action {
     final String id,name,path,preview,nextOutput;
@@ -82,6 +84,11 @@ final class HarnessToolPolicy {
     if(content.indexOf(0)>=0||content.getBytes(StandardCharsets.UTF_8).length>MAX_OUTPUT_BYTES||
        !StandardCharsets.UTF_8.newEncoder().canEncode(content))throw new IOException("TOOL_WRITE_LIMIT");
   }
+  static String workspaceRelative(String path){
+    if(path.startsWith(WORKSPACE_ROOT+"/"))return path.substring(WORKSPACE_ROOT.length()+1);
+    if(path.startsWith("./"))return path.substring(2);
+    return path;
+  }
   Action validate(String id,String name,Map<String,?> args)throws IOException{
     if(!id.matches("[A-Za-z0-9_-]{1,256}")||approved.containsKey(id)||!offeredTools().contains(name))
       throw new IOException("TOOL_NOT_ALLOWED");
@@ -121,14 +128,14 @@ final class HarnessToolPolicy {
       return new Action(id,name,mcpUrl,preview,null);
     }
     if("glob".equals(name)||"grep".equals(name)){
-      String path=string(args,"path"),pattern=string(args,"pattern");
+      String path=workspaceRelative(string(args,"path")),pattern=string(args,"pattern");
       if(!"documents".equals(path)||pattern.isEmpty()||pattern.length()>256||pattern.indexOf(0)>=0)throw new IOException("DOCUMENT_SEARCH_SCOPE");
       if("glob".equals(name)){
         if(args.size()!=2||!pattern.matches("[A-Za-z0-9_.*?\\-]{1,128}")||pattern.contains("..")||pattern.startsWith("-"))throw new IOException("DOCUMENT_GLOB_INVALID");
       }else if(args.size()!=2&&!(args.size()==3&&"*.txt".equals(args.get("include"))))throw new IOException("DOCUMENT_GREP_INVALID");
       return new Action(id,name,path,pattern,null);
     }
-    String path=string(args,"file_path");
+    String path=workspaceRelative(string(args,"file_path"));
     if("read".equals(name)){
       if(documents.contains(path)){
         for(String key:args.keySet())if(!Arrays.asList("file_path","offset","limit").contains(key))throw new IOException("DOCUMENT_READ_INVALID");

@@ -5,6 +5,11 @@ export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'sk
 export const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`] as const
 const KEY='chatdemo.harness.library.v1'
 const bytes=(v:string)=>new TextEncoder().encode(v).length
+export function newLibraryId():string{
+  // Android WebView may lack randomUUID on an older or non-secure origin.
+  // getRandomValues remains cryptographically random; no Math.random fallback.
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')
+}
 export function parseSkillName(text:string):string{
   const front=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1]
   const name=front?.match(/^name:\s*([a-z][a-z0-9-]{0,47})\s*$/m)?.[1]
@@ -145,7 +150,7 @@ export async function readLocalAdbDisplay():Promise<string>{
 
 /** Save an explicit copy of a finished output to the local document library. */
 export function saveOutputToLibrary(name:string,text:string):LibraryEntry{
-  const entry:LibraryEntry={id:crypto.randomUUID(),name:name.slice(0,160),text,kind:'document'}
+  const entry:LibraryEntry={id:newLibraryId(),name:name.slice(0,160),text,kind:'document'}
   saveLibrary([...loadLibrary(),entry]);return entry
 }
 export function selectedWebUrls(text:string):string[]{

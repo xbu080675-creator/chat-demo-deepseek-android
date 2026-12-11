@@ -57,6 +57,14 @@ public final class HarnessToolPolicyTest {
     docs.approve(docs.validate("p","grep",args("path","documents","pattern","needle")));
     docs.approve(docs.validate("r","read",args("file_path","documents/doc-a.txt","offset",2,"limit",20)));
     Map<String,String> dr=new HashMap<>();dr.put("g","doc-a.txt");dr.put("p","Line 2: needle");dr.put("r","<path>/tmp/workspace/documents/doc-a.txt</path>\n<type>file</type>");docs.verifyResults(dr);
+    HarnessToolPolicy aliases=new HarnessToolPolicy();aliases.enableDocuments(Arrays.asList("doc-a.txt","doc-b.txt"));aliases.enableWrite();aliases.seedOutput("old text");
+    check(aliases.validate("a","glob",args("path",HarnessToolPolicy.WORKSPACE_ROOT+"/documents","pattern","*.txt")).path.equals("documents"));
+    check(aliases.validate("b","read",args("file_path",HarnessToolPolicy.WORKSPACE_ROOT+"/documents/doc-a.txt")).path.equals("documents/doc-a.txt"));
+    check(aliases.validate("c","edit",args("file_path","./chatdemo-output.txt","old_string","old","new_string","new")).preview.equals("new text"));
+    denied(()->aliases.validate("d","read",args("file_path","/other/documents/doc-a.txt")));
+    denied(()->aliases.validate("e","read",args("file_path",HarnessToolPolicy.WORKSPACE_ROOT+"/documents/../chatdemo-runtime-info.txt")));
+    denied(()->aliases.validate("f","read",args("file_path",HarnessToolPolicy.WORKSPACE_ROOT+"/documents/doc-c.txt")));
+    denied(()->aliases.validate("g","glob",args("path",HarnessToolPolicy.WORKSPACE_ROOT+"/../documents","pattern","*.txt")));
     HarnessToolPolicy next=new HarnessToolPolicy();next.enableWrite();next.seedOutput("old text");next.enableWeb(Arrays.asList("https://example.com/page"));
     denied(()->next.validate("w","write",args("file_path",HarnessToolPolicy.OUTPUT,"content","overwrite")));
     denied(()->next.validate("bad","web_fetch",args("url","https://example.com/other")));
