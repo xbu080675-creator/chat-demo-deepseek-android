@@ -95,6 +95,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ChatDemoModelsPlugin.class);
     registerPlugin(ChatDemoChatPlugin.class);
     registerPlugin(ChatDemoBillingPlugin.class);
+    registerPlugin(ChatDemoVaultPlugin.class);
     registerPlugin(ChatDemoHarnessPlugin.class);
     registerPlugin(ChatDemoDevicePlugin.class);
     super.onCreate(savedInstanceState);
@@ -168,3 +169,5 @@ public class ChatDemoBarsPlugin extends Plugin {
 (java / 'ChatDemoDevicePlugin.java').write_text((Path(__file__).parent / 'ChatDemoDevicePlugin.java').read_text())
 
 (java / 'RuntimeFiles.java').write_text((Path(__file__).parent / 'RuntimeFiles.java').read_text())
+
+(java / 'ChatDemoVaultPlugin.java').write_text((Path(__file__).parent / 'ChatDemoVaultPlugin.java').read_text())
