@@ -31,6 +31,9 @@ final class HarnessToolPolicy {
   void enableDevice(){device=true;}
   private String skillName,shellCommand,mcpUrl;
   private final Set<String> mcpNames=new LinkedHashSet<>();
+  private boolean localMcp;
+  private static final Set<String> LOCAL_MCP=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("mcp__localdata__text_metrics","mcp__localdata__json_format","mcp__localdata__number_stats")));
+  void enableLocalMcp(){localMcp=true;}
   void enableKnowledge(){knowledge=true;}
   void enableSkill(String name){skillName=name;}
   static void validateShell(String command)throws IOException{if(command==null||command.trim().isEmpty()||command.indexOf(0)>=0||command.getBytes(StandardCharsets.UTF_8).length>4096||!StandardCharsets.UTF_8.newEncoder().canEncode(command))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");}
@@ -67,6 +70,7 @@ final class HarnessToolPolicy {
     if(skillName!=null)names.add("skill");
     if(shellCommand!=null)names.add("bash");
     names.addAll(mcpNames);
+    if(localMcp)names.addAll(LOCAL_MCP);
     if(!webUrls.isEmpty())names.add("web_fetch");
     if(research&&searches<3)names.add("web_search");
     return names;
@@ -100,6 +104,16 @@ final class HarnessToolPolicy {
       String command=string(args,"command"),description=string(args,"description");
       if(args.size()!=2||!command.equals(shellCommand)||description.length()>240)throw new IOException("SHELL_COMMAND_NOT_ALLOWED");
       return new Action(id,name,"shell",command,null);
+    }
+    if(localMcp&&LOCAL_MCP.contains(name)){
+      if(args.size()!=1)throw new IOException("LOCAL_MCP_INVALID");
+      if("mcp__localdata__number_stats".equals(name)){
+        Object v=args.get("values");if(!(v instanceof List)||((List<?>)v).isEmpty()||((List<?>)v).size()>256)throw new IOException("LOCAL_MCP_INVALID");
+        for(Object n:(List<?>)v)if(!(n instanceof Number)||!Double.isFinite(((Number)n).doubleValue())||Math.abs(((Number)n).doubleValue())>1e100)throw new IOException("LOCAL_MCP_INVALID");
+      }else{
+        String text=string(args,"text");if(text.indexOf(0)>=0||text.getBytes(StandardCharsets.UTF_8).length>8192||!StandardCharsets.UTF_8.newEncoder().canEncode(text))throw new IOException("LOCAL_MCP_INVALID");
+      }
+      return new Action(id,name,"Local data (stdio)",args.toString(),null);
     }
     if(mcpNames.contains(name)){
       // Preview exactly the supplied JSON-compatible arguments; the model cannot select a different server.
@@ -164,7 +178,7 @@ final class HarnessToolPolicy {
       else if("glob".equals(a.name)||"grep".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
       else if(documents.contains(a.path))valid=text.contains("/"+a.path+"</path>")&&text.contains("<type>file</type>");
       else if("skill".equals(a.name))valid=text.contains("<skill_content")&&text.length()<=65536;
-      else if("bash".equals(a.name)||mcpNames.contains(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
+      else if("bash".equals(a.name)||mcpNames.contains(a.name)||localMcp&&LOCAL_MCP.contains(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
       else if(KNOWLEDGE.equals(a.path))valid=text.contains("CHATDEMO_KNOWLEDGE");
       else if(DEVICE.equals(a.path))valid=text.contains("CHATDEMO_DEVICE_INFO");
       else if("write".equals(a.name))valid=text.contains("Created file")&&text.contains(OUTPUT);

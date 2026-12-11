@@ -75,6 +75,14 @@ public final class HarnessToolPolicyTest {
     denied(()->research.validate("bad","web_search",args("queries",Arrays.asList("one","two"))));
     for(int i=0;i<3;i++){String query="approved query "+i;research.approve(research.validate("search"+i,"web_search",args("queries",Arrays.asList(query))));denied(()->research.consumeSearch("changed"));denied(research::requireSearchConsumed);check(research.consumeSearch(query).equals(query));research.requireSearchConsumed();denied(()->research.consumeSearch(query));}
     check(!research.offeredTools().contains("web_search"));
+    HarnessToolPolicy local=new HarnessToolPolicy();local.enableLocalMcp();
+    denied(()->local.validate("bad","mcp__localdata__text_metrics",args("path","/data")));
+    denied(()->local.validate("bad","mcp__localdata__number_stats",args("values",Arrays.asList(1,"x"))));
+    denied(()->local.validate("bad","mcp__localdata__number_stats",args("values",Arrays.asList(Double.POSITIVE_INFINITY))));
+    denied(()->local.validate("bad","mcp__localdata__exec",args("command","ls")));
+    local.approve(local.validate("local1","mcp__localdata__text_metrics",args("text","hello")));
+    local.approve(local.validate("local2","mcp__localdata__number_stats",args("values",Arrays.asList(1,2,3))));
+    Map<String,String> lr=new HashMap<>();lr.put("local1","text result");lr.put("local2","number result");local.verifyResults(lr);
     System.out.println("HarnessToolPolicy: scope, budgets, exact edit preview, repeated result integrity PASS");
   }
 }

@@ -33,6 +33,7 @@ final class HarnessProviderProbe implements AutoCloseable {
   String approvedWrite(){return toolPolicy.expectedOutput();}
   void enableSelectedFile(){toolPolicy.enableInput();}
   void enableExtensions(JSONObject ext)throws Exception{
+    if(ext.optBoolean("localMcp",false))toolPolicy.enableLocalMcp();
     if(ext.has("researchKey")){researchKey=ext.getString("researchKey");toolPolicy.enableResearch();}
     if(ext.has("outputSeed"))toolPolicy.seedOutput(ext.getString("outputSeed"));
     if(ext.has("webUrls")){List<String> urls=new ArrayList<>();org.json.JSONArray array=ext.getJSONArray("webUrls");for(int i=0;i<array.length();i++)urls.add(array.getString(i));toolPolicy.enableWeb(urls);}
@@ -314,7 +315,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(tool){
       if(!"tool_calls".equals(finish)||!id.toString().matches("[A-Za-z0-9_-]{1,256}"))throw new IOException("TOOL_NOT_ALLOWED");
       JSONObject parameters=new JSONObject(args.toString());Map<String,Object> input=new LinkedHashMap<>();
-      for(Iterator<String> keys=parameters.keys();keys.hasNext();){String k=keys.next();Object value=parameters.get(k);if("web_search".equals(name.toString())&&"queries".equals(k)&&value instanceof org.json.JSONArray){org.json.JSONArray list=(org.json.JSONArray)value;List<Object> items=new ArrayList<>();for(int j=0;j<list.length();j++)items.add(list.get(j));value=items;}input.put(k,value);}
+      for(Iterator<String> keys=parameters.keys();keys.hasNext();){String k=keys.next();Object value=parameters.get(k);if(("web_search".equals(name.toString())&&"queries".equals(k)||"mcp__localdata__number_stats".equals(name.toString())&&"values".equals(k))&&value instanceof org.json.JSONArray){org.json.JSONArray list=(org.json.JSONArray)value;List<Object> items=new ArrayList<>();for(int j=0;j<list.length();j++)items.add(list.get(j));value=items;}input.put(k,value);}
       HarnessToolPolicy.Action action=toolPolicy.validate(id.toString(),name.toString(),input);
       awaitReadApproval(action.name,action.path,action.name.startsWith("mcp__")||"glob".equals(action.name)||"grep".equals(action.name)||action.path.startsWith("documents/")?parameters.toString(2):action.preview);toolPolicy.approve(action);
       if(mcpRelay!=null&&action.name.startsWith("mcp__mobile__"))mcpRelay.grant(action.name.substring("mcp__mobile__".length()),parameters);

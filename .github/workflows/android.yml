@@ -251,7 +251,7 @@ jobs:
           (cd "$RUNNER_TEMP/harness-bundle" && sha256sum -c ROOTFS-SHA256SUMS)
           cp "$RUNNER_TEMP/harness-bundle/rootfs.zip" "$app/src/main/assets/harness/"
           mkdir -p "$app/src/main/assets/harness/bridge"
-          cp android-wrapper/harness/{smoke.mjs,real-probe.mjs,upstream.json} "$app/src/main/assets/harness/bridge/"
+          cp android-wrapper/harness/{smoke.mjs,real-probe.mjs,upstream.json,local-mcp.mjs} "$app/src/main/assets/harness/bridge/"
           cp android-wrapper/harness/runtime-pin.json "$app/src/main/assets/harness/"
           cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot.so" "$app/src/main/jniLibs/arm64-v8a/libproot.so"
           cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot-loader.so" "$app/src/main/jniLibs/arm64-v8a/libproot-loader.so"

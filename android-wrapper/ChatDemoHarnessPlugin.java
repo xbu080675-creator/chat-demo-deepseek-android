@@ -135,8 +135,9 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private static org.json.JSONObject validateExtensions(org.json.JSONObject input,boolean readTool)throws Exception{
     if(input==null)return new org.json.JSONObject();
     if(!readTool&&input.length()>0)throw new IOException("EXTENSION_DISABLED");
-    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools","maxCalls","documents","outputSeed","webUrls","mcpBearer","researchKey"));
+    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools","maxCalls","documents","outputSeed","webUrls","mcpBearer","researchKey","localMcp"));
     for(Iterator<String> keys=input.keys();keys.hasNext();)if(!allowed.contains(keys.next()))throw new IOException("EXTENSION_CONFIG_INVALID");
+    if(input.has("localMcp")&&!(input.get("localMcp") instanceof Boolean))throw new IOException("LOCAL_MCP_INVALID");
     if(input.has("maxCalls")){Object budget=input.get("maxCalls");if(!(budget instanceof Number)||(((Number)budget).doubleValue()!=4&&((Number)budget).doubleValue()!=8))throw new IOException("TOOL_BUDGET_INVALID");}
     if(input.has("outputSeed")){
       Object seed=input.get("outputSeed");if(!(seed instanceof String)||((String)seed).indexOf(0)>=0||((String)seed).getBytes(StandardCharsets.UTF_8).length>16384||!StandardCharsets.UTF_8.newEncoder().canEncode((String)seed))throw new IOException("OUTPUT_SEED_INVALID");
@@ -416,7 +417,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   private volatile boolean installedRuntime;
   private Path bridgeDir;
-  private static final String[] BRIDGE_FILES={"smoke.mjs","real-probe.mjs","upstream.json"};
+  private static final String[] BRIDGE_FILES={"smoke.mjs","real-probe.mjs","upstream.json","local-mcp.mjs"};
   private String pinnedIdentity() throws Exception {
     try(InputStream in=getContext().getAssets().open("harness/runtime-pin.json")){
       byte[] data=readBounded(in,16384);
