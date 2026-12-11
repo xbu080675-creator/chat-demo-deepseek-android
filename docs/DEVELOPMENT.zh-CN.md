@@ -122,3 +122,11 @@ v0.0.30 构建 48699459549 成功，签名 APK artifact 约 520 MB；Android 16 
 
 ### v0.0.31 真机运行时里程碑
 2026-12-11：提交 fd1592cb355777a98b1548d55b630e5558041210 对应三条 CI 全部成功（APK 48701644830、ARM64 Linux 48701644991、SDK 48701644953）。用户提供 Android SDK 36 / ARM64 真机截图，运行状态“双协议自测通过 · 现实交互禁用”，可用空间 82.37 GiB，Shizuku 已授权。该状态由固定无用户凭据的 SDK fixture 双协议 PASS 且进程正常退出产生，证明此次安装、PRoot/loader、Node 和上游 SDK 本地模拟请求闭环在该设备跑通；旧 AccessDeniedException 不再出现，但无旧版精确操作日志，不能断言唯一根因。尚未验证用户网关真实请求、持久 IPC、实际工具/审批、后台生命周期及全功能 Agent UI。下一步在完整发行包基础上接入真实 SDK 会话桥接和受控用户 API 请求，继续保留普通聊天、固定签名与 main 稳定分支。
+
+
+### v0.0.32 — 系统密钥库与真实 Harness API 验证（并行集成）
+用户明确要求 API Key 不再明文持久化，和下一阶段 Harness API 接入同版完成。Android 侧新增 ApiKeyVault / ChatDemoVaultPlugin：AndroidKeyStore 生成不可导出的 AES-256 key，GCM 随机 IV + 128-bit tag 与固定 AAD；完整 API profile 记录（ID、地址、协议、模型、价格、模型缓存及 Key）以加密 AtomicFile 保存到 noBackupFilesDir/api-profiles.v1.enc。原子写前后验证密文可解且内容一致；已有密文但密钥失效不自动重建。APP 启动必须先完成 load/migrate：旧 localStorage 两个明文记录（chat-demo:api-profile-state-v1、chat-demo:api-key）先迁移、原生读回校验，成功后逻辑删除；失败不主动清除旧数据、不静默回退明文。已迁移的原生库权威优先，即使上次清理中断。新建、删除、切换、保存档案等待原生提交后更新内存。浏览器版本保留原有兼容存储，Android 不回退该路径。注意：普通聊天、模型发现、账单等既有接口仍需要 WebView/Zustand 和请求过程中短暂明文字符串；这是静态加密方案，不是完全消除内存明文，也不是生物识别保险箱。未保证硬件背书，未启用 StrongBox 强制、Root 对抗或可恢复备份。旧 WebView 数据库物理残留无法保证擦除，已有暴露风险的 Key 建议轮换。正常同签名升级保留密钥；卸载、清数据、系统密钥失效或换机可能必须重新录入；不要降级到不认识 vault 的旧版本。
+
+真实 SDK 入口：先完成本地双协议自测，用户在 Harness 设置页手动确认“测试真实 Harness API（可能计费）”。Java 从加密库按 activeProfileId、exact base URL/protocol/model 复核并加载 Key。只启动一次固定短问候（不含用户聊天历史），原生 loopback relay 使用随机 256-bit 一次性令牌，127.0.0.1 本地端口、固定路径，真实 API Key 不主动传入 guest 参数、环境或配置。real-probe.mjs 使用完整上游 SDK 对接此 relay。原生端最多发一次固定 HTTPS 请求，关闭自动重试与重定向，限制请求/响应大小及超时，限制输出请求 128 token，过滤工具、函数、连接器字段，校验 SSE 事件并拒绝工具调用；SDK approval 默认拒绝。只返回通过/失败与受限诊断，不显示模型原文、密钥、端点详情或原始日志。中转站返回的非 SSE/非文本事件、鉴权失败、模型限制、真实流式不兼容均可能导致测试失败；不会自动重发，也不保证供应商实际计费上限。PRoot 不构成安全沙箱；当前仅固定文本探针，未开放任意 Agent 工具、持久会话、通用 UI 或 Shizuku 执行能力。后续真实 Agent 需要更严格的隔离和持久 IPC。普通聊天保持独立路径。
+
+测试：tests/api-profiles.test.mjs 新增模拟原生桥接迁移、写失败、读失败、重启、清理中断及切换/删除回归；Linux SDK CI --verify-probe 增加两协议 real-probe fixture；APK asset 测试确认包含脚本。模拟测试不等于实际 Android Keystore 加密和真网关验证。v0.0.32 验收：覆盖安装、启动 vault 迁移、现有多 API/模型/价格无损、强停重启、普通聊天、切换/保存/删除测试档案、本地双协议与显式真实 API 探针。新版 guest manifest 变化可能需重新安装整包，旧版本暂留。不得上传真实 API Key 或完整私密日志到 GitHub。main 和原固定签名不变。CI 及真机未验证。
