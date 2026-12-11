@@ -69,6 +69,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   private void runChat(String profileId,String base,String mode,String model,String prompt){
     Thread relayThread=null;
+    String terminal="error";
     try{
       org.json.JSONObject profile=new ApiKeyVault(getContext()).activeProfile(profileId);
       org.json.JSONObject provider=profile.getJSONObject("provider");
@@ -115,11 +116,11 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         // The UI receives validated relay text while the real SDK consumes it.
         // Never silently mark a different SDK final answer as completed.
         if(!chatText.toString().trim().equals(answer[0].trim()))throw new IOException("SDK_TEXT_MISMATCH");
-        chatState="done";
+        terminal="done";
       }
     }catch(Exception e){
       synchronized(chatLock){
-        chatState=cancelled?"cancelled":"error";
+        terminal=cancelled?"cancelled":"error";
         String code=e.getMessage();
         chatError=code!=null&&code.matches("[A-Z_]{3,40}")?code:e.getClass().getSimpleName();
         HarnessProviderProbe active=relay;if(active!=null)chatError+=" / "+active.status();
@@ -127,7 +128,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }finally{
       HarnessProviderProbe active=relay;if(active!=null)active.close();relay=null;
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
-      cleanupBridge();phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);
+      cleanupBridge();phase="smoke-passed";running=false;
+      synchronized(chatLock){chatState=terminal;CHECK_ACTIVE.set(false);}
     }
   }
   private volatile boolean installedRuntime;
