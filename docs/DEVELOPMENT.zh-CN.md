@@ -1,6 +1,6 @@
 # Android Agent 工作站｜全量开发、架构与交接手册
 
-> 更新日期：2026-12-11。代码核对基线：`1538a6900520203cc60d1d155a43e1255b6d759c`，应用版本 v0.0.36（集成测试版）。本文件为后续开发的主交接入口；历史版本逐条记录原样保存在 [DEVELOPMENT.history-through-0.0.36.md](DEVELOPMENT.history-through-0.0.36.md)。本文中的“已实现”“CI 通过”“用户真机验证”分别表示不同证据等级，不能相互替代。
+> 更新日期：2026-12-11。代码核对基线：`93de993b454b8b429b1d4841fb14cccc35c1f80f`，应用版本 v0.0.37（集成测试版）。本文件为后续开发的主交接入口；历史版本逐条记录原样保存在 [DEVELOPMENT.history-through-0.0.36.md](DEVELOPMENT.history-through-0.0.36.md)。本文中的“已实现”“CI 通过”“用户真机验证”分别表示不同证据等级，不能相互替代。
 
 ## 0. 接续摘要（新会话必读）
 
@@ -10,7 +10,7 @@
 - 当前功能：普通聊天/Harness 双引擎；多 API 档案、原生 vault、真实 SSE、停止、后台生成；v0.0.35 实装上游原生会话恢复、用量/结束原因、实验性思考与原生联网搜索、前台服务和快捷切换。v0.0.36 重构设置中心与吉祥物资源层。
 - 用户强调大肥鱼是系统吉祥物，**与角色卡完全独立**。前端走软立体/果冻风，但以阅读、操作、跟手体验为先。兼容 DSH Go 美术资源格式，不复制其专属美术、品牌或 AGPL 源码。
 - Harness 功能完善后再正式进入角色卡（酒馆生态）；完整多模态长期后置，但普通图片读取、OCR、文档读取可作为单独工具适配。不要把长期后置误解成禁止读取图片或文档。
-- 当前首要工作：确认 v0.0.36 修复构建及真机 UI/美化包验收；随后接入真实工具事件、审批、受控工作空间、MCP/Skills、实际多轮深度搜索。三视图已经移除，不能再当 UI 展示素材。
+- 当前首要工作：v0.0.37 已接入单轮显式选择的 SDK read 试验与单次审批；Linux fixture 已通过，Android APK 和真机待验。继续完善受控工作空间、持久工具事件、MCP/Skills、实际多轮深度搜索。三视图已经移除，不能再当 UI 展示素材。
 - 全量开发文档与代码并行维护；每次提交记录真实证据、剩余缺口、测试和构建链接。不得以计划代替成果。
 
 ## 1. 产品定位与路线
@@ -81,7 +81,7 @@ PRoot 是 Linux 用户空间兼容机制，不是强安全沙箱。安装了完�
 | 前台服务及任务通知 | 已接入 | 0.0.35+ 系统级行为及中断恢复 |
 | Shizuku | 状态、请求授权已实现 | 未开放设备命令 |
 | ADB | 未完成 | 配对、授权、撤销、连接管理 |
-| 工具、审批、工作空间 | 尚未对用户开放 | 权限边界、工具 UI 和事件 |
+| 工具、审批、工作空间 | v0.0.37 首个受限 SDK read、单次批准 UI 已提交，Linux SDK fixture 通过 | Android 原生审批验收；通用文件/工作区与持久事件仍未开放 |
 | MCP/Skills/插件 | 完整包存在不等于接入 | 管理、安装、权限、事件 |
 | 分类设置及美术包 | v0.0.36 已提交，CI 前端和透明转换通过 | 真机渲染、导入、持久化、还原 |
 | 启动液态光球、完整侧栏/任务中心 | 未完整实现 | 真实状态驱动及手势 |
@@ -289,3 +289,8 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
 首个受限工具实验：用户单轮显式选择只读模式（OpenAI Chat Completions SSE、关闭思考/原生搜索），原生 relay 仅透传上游真实 SDK read schema，缓冲完整工具参数，强制唯一调用 read(file_path=chatdemo-runtime-info.txt)，用户单次批准后才转给 SDK；文件在本轮隔离临时 SDK 工作区创建，内容是实际 Node 版本、process.platform/arch。第二次模型 POST 必须含实际 SDK tool result 与对应 call ID，拒绝其他工具/路径/参数，不自动重发，最多2次请求；拒绝/超时/停止结束本轮。工具模式暂缓流式正文至每轮完整校验；不展示未经汇总的多轮 usage/费用；SDK 临时会话不复用普通会话镜像，后续正常聊天按历史匹配决定重建。原生 UI 显示真实批准和结果状态（暂不作为持久工具消息）；Linux fixture 新增真实 SDK read -> 文件结果 -> 第二次模型调用验收，未等同 Android native gate 或真实网关验证。非通用工具、非任意文件访问、非设备控制，PRoot 仍非安全沙箱。原签名、包名、vault、固定 runtime pin 不变。工具调用、用户审批、拒绝、超时及真机回归均须实测。
+
+### 16.1 CI 证据与真机试验
+- [Linux SDK smoke 48735607494](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607494) 已通过，日志明确输出 `actual SDK read tool -> real file -> second model round PASS`；固定 SDK 与 mock provider 执行真实文件读取及结果回注。该 fixture 不经过 Android Java gate，不代表用户实际网关兼容、设备审批或任意工具已验证。
+- [Android 48735607515](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607515)：固定 guest 校验、前端 type/test/build、透明精灵图转换均通过，记录时 APK 原生构建/签名未完成。 [ARM64 candidate 48735607729](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607729) 仍为诊断构建，不替换固定 guest。
+- 真机：原签名覆盖安装 -> Harness 模式、OpenAI 兼容 SSE 档案、关闭思考/搜索 -> 输入区点击只读工具并确认 -> 发送「请调用 read 工具读取 chatdemo-runtime-info.txt，告诉我 Node 版本和架构」 -> 批准一次/拒绝/超时分别试验。仅允许临时信息文件；不支持任意路径。核对真实结果、取消、普通文本回归、鲸鱼娘大小与透明度；该实验暂不汇总工具两轮账单且正文逐轮缓冲，不宣称真 SSE 逐字。审批结果会将实际运行时信息发送给所选 API，最多两次模型请求可能计费。
