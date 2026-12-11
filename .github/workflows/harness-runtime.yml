@@ -32,7 +32,7 @@ jobs:
       - name: Real upstream SDK and mock-provider round trips
         shell: bash
         run: |
-          timeout --kill-after=10s 240s node android-wrapper/harness/smoke.mjs "$RUNNER_TEMP/dsh-smoke"
+          timeout --kill-after=10s 480s node android-wrapper/harness/smoke.mjs "$RUNNER_TEMP/dsh-smoke" --verify-probe
       - name: Retain resolved dependency lock for review
         if: always()
         uses: actions/upload-artifact@v4
