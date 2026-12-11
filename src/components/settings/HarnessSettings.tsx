@@ -84,6 +84,7 @@ export function HarnessSettings() {
     {platformStatus ? <small role="status">{platformStatus}</small> : null}
     {platform ? <>
       <small>{zh?'Shell 离线预检：':'Shell offline preflight: '}{platform.shellCheck==='verified'?(zh?'固定命令执行及只读写入拒绝通过（非完整隔离）':'Fixed command executed; write denied (not full isolation)'):platform.shellCheck==='unsafe'?(zh?'检测到写入未被阻止，已禁用':'Write not blocked; disabled'):platform.shellCheck==='unavailable'?(zh?'沙箱不可用，已禁用':'Sandbox unavailable; disabled'):(zh?'尚未验证':'Not verified')}</small>
+      {platform.shellDiagnostic&&platform.shellDiagnostic!=='not-tested'&&platform.shellCheck!=='verified'?<small style={{userSelect:'text',overflowWrap:'anywhere'}}>{zh?'预检诊断：':'Preflight diagnostic: '}{platform.shellDiagnostic}</small>:null}
       <small>Android SDK {platform.sdkInt} · ABI {platform.abis.join(', ')}</small>
       {typeof platform.availableBytes === 'number' ? <small>{zh ? '应用所在分区可用空间：' : 'Available app-volume space: '}{(platform.availableBytes / 1073741824).toFixed(2)} GiB</small> : null}
       {platform.bundled ? <>

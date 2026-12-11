@@ -11,6 +11,7 @@ export type HarnessPlatformInfo = {
   totalBytes?: number
   result?: string
   shellCheck?: "not-tested"|"verified"|"unavailable"|"unsafe"
+  shellDiagnostic?: string
   acceptanceStatus?: "not-tested"|"running"|"passed"|"failed"|"cancelled"
   acceptancePassed?: string[]
   acceptanceDiagnostic?: string

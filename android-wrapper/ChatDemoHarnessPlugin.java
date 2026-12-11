@@ -38,6 +38,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile Process process;
   private volatile String result = "not-tested";
   private volatile String shellCheck="not-tested";
+  private volatile String shellDiagnostic="not-tested";
+  private static final Set<String> SHELL_DIAGNOSTICS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("verified","write-not-blocked","sandbox-runner-unavailable","runner-permission-or-kernel","command-timeout","confinement-unproven","command-not-executed","sdk-start-failed","sdk-final-empty","fixture-incomplete")));
   private volatile String acceptanceStatus="not-tested";
   private volatile List<String> acceptancePassed=Collections.emptyList();
   private volatile String acceptanceDiagnostic="";
@@ -451,7 +453,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   private String receiptIdentity(String id) throws Exception {
     MessageDigest digest=MessageDigest.getInstance("SHA-256");
-    digest.update(("smoke-receipt-v2:"+id+":"+Build.FINGERPRINT).getBytes(StandardCharsets.UTF_8));
+    digest.update(("smoke-receipt-v3:"+id+":"+Build.FINGERPRINT).getBytes(StandardCharsets.UTF_8));
     for(String name:BRIDGE_FILES){
       digest.update(name.getBytes(StandardCharsets.UTF_8));
       try(InputStream in=getContext().getAssets().open("harness/bridge/"+name)){
@@ -470,18 +472,19 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   private boolean hasReceipt(Path root,String id) throws Exception {
     Path receipt=root.getParent().resolve("smoke-receipt");
-    if(!Files.isRegularFile(receipt,LinkOption.NOFOLLOW_LINKS)||Files.size(receipt)>96)return false;
+    if(!Files.isRegularFile(receipt,LinkOption.NOFOLLOW_LINKS)||Files.size(receipt)>160)return false;
     String value=new String(Files.readAllBytes(receipt),StandardCharsets.UTF_8);
     String prefix=receiptIdentity(id)+":";
     if(!value.startsWith(prefix))return false;
-    String check=value.substring(prefix.length());
-    if(!Arrays.asList("verified","unavailable","unsafe").contains(check))return false;
-    shellCheck=check;return true;
+    String[] parts=value.substring(prefix.length()).split(":",-1);
+    if(parts.length!=2||!Arrays.asList("verified","unavailable","unsafe").contains(parts[0])||!SHELL_DIAGNOSTICS.contains(parts[1]))return false;
+    if("verified".equals(parts[0])!="verified".equals(parts[1])||"unsafe".equals(parts[0])!="write-not-blocked".equals(parts[1]))return false;
+    shellCheck=parts[0];shellDiagnostic=parts[1];return true;
   }
   private void saveReceipt(Path root,String id) throws Exception {
     android.util.AtomicFile file=new android.util.AtomicFile(root.getParent().resolve("smoke-receipt").toFile());
     FileOutputStream out=file.startWrite();
-    try{out.write((receiptIdentity(id)+":"+shellCheck).getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
+    try{out.write((receiptIdentity(id)+":"+shellCheck+":"+shellDiagnostic).getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
     catch(Exception e){file.failWrite(out);throw e;}
   }
   private void clearReceipt(Path root) throws IOException {
@@ -522,7 +525,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("busy", running);
     out.put("completedBytes", done);
     out.put("totalBytes", total);
-    out.put("result", result);out.put("shellCheck",shellCheck);out.put("acceptanceStatus",acceptanceStatus);JSArray acceptance=new JSArray();for(String item:acceptancePassed)acceptance.put(item);out.put("acceptancePassed",acceptance);out.put("acceptanceDiagnostic",acceptanceDiagnostic);
+    out.put("result", result);out.put("shellCheck",shellCheck);out.put("shellDiagnostic",shellDiagnostic);out.put("acceptanceStatus",acceptanceStatus);JSArray acceptance=new JSArray();for(String item:acceptancePassed)acceptance.put(item);out.put("acceptancePassed",acceptance);out.put("acceptanceDiagnostic",acceptanceDiagnostic);
     out.put("detail", detail);
     out.put("providerStatus",providerStatus);
     out.put("providerDetail",providerDetail);
@@ -862,7 +865,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     expected.put("mcp-http","actual SDK MCP initialize -> tools/list -> tools/call -> model continuation PASS");
     expected.put("research","actual SDK two web_search queries -> structured sources -> final response PASS");
     expected.put("mcp-stdio","actual SDK stdio MCP subprocess -> tools/list -> number_stats -> final response PASS");
-    final String[] testedShell={""};
+    final String[] testedShell={""},testedDiagnostic={""};
     Path root=null;String id="";
     try{
       id=pinnedIdentity();root=existingRoot(id);ensureActive();
@@ -876,21 +879,22 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           String line;while((line=in.readLine())!=null){
             if(line.length()>8192)continue;
             for(Map.Entry<String,String> item:expected.entrySet())if(item.getValue().equals(line)){passed.add(item.getKey());acceptancePassed=Collections.unmodifiableList(new ArrayList<>(passed));}
+            if(line.startsWith("CHATDEMO_SHELL_DIAGNOSTIC ")){String code=line.substring("CHATDEMO_SHELL_DIAGNOSTIC ".length());if(SHELL_DIAGNOSTICS.contains(code))testedDiagnostic[0]=code;}
             if(line.matches("CHATDEMO_SHELL_CHECK (verified|unavailable|unsafe)"))testedShell[0]=line.substring("CHATDEMO_SHELL_CHECK ".length());
           }
         }catch(IOException ignored){}
       },"harness-acceptance-output");reader.setDaemon(true);reader.start();
       if(!child.waitFor(900,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("ACCEPTANCE_TIMEOUT");}
       reader.join(5000);ensureActive();
-      if(!testedShell[0].isEmpty()){shellCheck=testedShell[0];saveReceipt(root,id);}
-      if(reader.isAlive()||child.exitValue()!=0||acceptancePassed.size()!=expected.size()||testedShell[0].isEmpty())throw new IOException("ACCEPTANCE_INCOMPLETE");
+      if(!testedShell[0].isEmpty()&&!testedDiagnostic[0].isEmpty()){shellCheck=testedShell[0];shellDiagnostic=testedDiagnostic[0];saveReceipt(root,id);}
+      if(reader.isAlive()||child.exitValue()!=0||acceptancePassed.size()!=expected.size()||testedShell[0].isEmpty()||testedDiagnostic[0].isEmpty())throw new IOException("ACCEPTANCE_INCOMPLETE");
       runNativeRelayFixture(root);
       List<String> complete=new ArrayList<>(acceptancePassed);complete.add("native-relay");acceptancePassed=Collections.unmodifiableList(complete);
       acceptanceStatus="passed";
     }catch(Exception e){
       // A failed optional regression does not erase a valid base installation.
       acceptanceStatus=cancelled?"cancelled":"failed";String failure=e.getMessage();acceptanceDiagnostic=failure!=null&&failure.matches("[A-Z_]{3,40}")?failure:"ACCEPTANCE_FAILED";
-      if("unsafe".equals(testedShell[0])){shellCheck="unsafe";try{if(root!=null)saveReceipt(root,id);}catch(Exception ignored){try{if(root!=null)clearReceipt(root);}catch(Exception ignoredAgain){}}}
+      if("unsafe".equals(testedShell[0])){shellCheck="unsafe";shellDiagnostic="write-not-blocked";try{if(root!=null)saveReceipt(root,id);}catch(Exception ignored){try{if(root!=null)clearReceipt(root);}catch(Exception ignoredAgain){}}}
     }finally{
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;cleanupBridge();
       phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);
@@ -901,11 +905,11 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       String id=pinnedIdentity();
       Path root=install(); ensureActive();
       if(restore&&hasReceipt(root,id)){phase="smoke-passed";result="both-protocols-passed";return;}
-      shellCheck="not-tested";clearReceipt(root);phase="starting"; step("prepare-proot","");
+      shellCheck="not-tested";shellDiagnostic="not-tested";clearReceipt(root);phase="starting"; step("prepare-proot","");
       ProcessBuilder pb=guestProcess(root,"/opt/chatdemo/android-check/smoke.mjs");
       ensureActive(); step("start-native-proot",""); Process child=pb.start(); process=child; if(cancelled) child.destroyForcibly();
       phase="sdk-smoke"; step("run-fixed-sdk-fixture","");
-      final boolean[] markers=new boolean[2];final String[] shellResult={""};
+      final boolean[] markers=new boolean[2];final String[] shellResult={""},shellReason={""};
       final String[] diagnostic={""};
       Thread reader=new Thread(()->{
         try (InputStream in=child.getInputStream()) {
@@ -917,6 +921,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
               String s=new String(line.toByteArray(),StandardCharsets.UTF_8);
               if(s.contains("openai-completions: real upstream SDK / Agent / local SSE round trip PASS")) markers[0]=true;
               if(s.contains("anthropic-messages: real upstream SDK / Agent / local SSE round trip PASS")) markers[1]=true;
+              if(s.startsWith("CHATDEMO_SHELL_DIAGNOSTIC ")){String code=s.substring("CHATDEMO_SHELL_DIAGNOSTIC ".length());if(SHELL_DIAGNOSTICS.contains(code))shellReason[0]=code;}
               if(s.matches("CHATDEMO_SHELL_CHECK (verified|unavailable|unsafe)"))shellResult[0]=s.substring("CHATDEMO_SHELL_CHECK ".length());
               if(s.contains("Permission denied")) diagnostic[0]="permission-denied";
               else if(s.contains("Exec format error")) diagnostic[0]="exec-format";
@@ -932,7 +937,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       reader.join(5000); ensureActive();
       require(!reader.isAlive() && child.exitValue()==0 && markers[0] && markers[1],
         "SDK smoke exit "+child.exitValue()+" "+diagnostic[0]+" (OpenAI="+markers[0]+", Anthropic="+markers[1]+")");
-      require(!shellResult[0].isEmpty(),"SDK smoke missing shell diagnostic");shellCheck=shellResult[0];
+      require(!shellResult[0].isEmpty()&&!shellReason[0].isEmpty(),"SDK smoke missing shell diagnostic");shellCheck=shellResult[0];shellDiagnostic=shellReason[0];
       saveReceipt(root,id);phase="smoke-passed"; result="both-protocols-passed";
     } catch(Exception e) {
       String failedPhase=phase;

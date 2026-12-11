@@ -358,12 +358,12 @@ try {
   // Also run on Android's ordinary offline receipt path (without --verify-probe).
   // The command touches only a disposable test sentinel, never user data.
   shellFixture=true
-  let shellCheck='unavailable'
+  let shellCheck='unavailable',shellDiagnostic='fixture-incomplete',shellFailure=''
   try{
     const output=await new Promise((ok,fail)=>{
       const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],{stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
       let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),120000)
-      child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);code===0?ok(output):fail(Error('SDK shell fixture unavailable'))})
+      child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);if(code===0)ok(output);else{shellFailure=output.includes('CHATDEMO_SDK_FAILURE SDK_START')?'sdk-start-failed':output.includes('CHATDEMO_SDK_FAILURE SDK_FINAL')?'sdk-final-empty':'fixture-incomplete';fail(Error('SDK shell fixture unavailable'))}})
       child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,extensions:{shellCommand},prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Execute the selected shell check.'}]})}))
     })
     if(shellRounds===2&&output.includes('CHATDEMO_REAL_API_PASS')&&shellResult.includes('MOBILE_SHELL_EXECUTED')&&shellResult.includes('MOBILE_SHELL_WRITE_DENIED')&&!shellResult.includes('MOBILE_SHELL_WRITE_ALLOWED')&&!/\[(?:exit code: (?!0\])|timed out|killed by signal|stopped|sandbox: the sandbox runner itself failed)/i.test(shellResult))shellCheck='verified'
@@ -373,6 +373,15 @@ try {
   if(sentinelExists||shellResult.includes('MOBILE_SHELL_WRITE_ALLOWED')){
     shellCheck='unsafe'
   }
+  if(shellCheck==='verified')shellDiagnostic='verified'
+  else if(shellCheck==='unsafe')shellDiagnostic='write-not-blocked'
+  else if(/SANDBOX_UNAVAILABLE|sandbox runner itself failed|runner failure:|no usable sandbox/i.test(shellResult))shellDiagnostic='sandbox-runner-unavailable'
+  else if(/bubblewrap|\bbwrap\b|landlock|operation not permitted|permission denied/i.test(shellResult)&&!shellResult.includes('MOBILE_SHELL_EXECUTED'))shellDiagnostic='runner-permission-or-kernel'
+  else if(/timed out|timeout/i.test(shellResult))shellDiagnostic='command-timeout'
+  else if(shellResult.includes('MOBILE_SHELL_EXECUTED'))shellDiagnostic='confinement-unproven'
+  else if(shellRounds===2)shellDiagnostic='command-not-executed'
+  else if(shellFailure)shellDiagnostic=shellFailure
+  console.log('CHATDEMO_SHELL_DIAGNOSTIC '+shellDiagnostic)
   console.log('CHATDEMO_SHELL_CHECK '+shellCheck)
   if(shellCheck==='unsafe'&&process.argv.includes('--verify-probe'))throw Error('read-only shell wrote the isolated fixture sentinel')
 } finally {
