@@ -1,6 +1,15 @@
 package io.github.xbu080675.chatdemo;
 
 import android.content.pm.PackageManager;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.content.Intent;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -8,11 +17,13 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import rikka.shizuku.Shizuku;
 
-/** Optional privilege broker. No command execution or model-callable privileged tools. */
+/** Optional privilege broker. Fixed, user-invoked display diagnostics only. */
 @CapacitorPlugin(name = "ChatDemoDevice")
 public final class ChatDemoDevicePlugin extends Plugin {
   private static final int REQUEST = 7013;
   private boolean pending;
+  private final AtomicBoolean reading=new AtomicBoolean();
+  private final Handler main=new Handler(Looper.getMainLooper());
   private final Shizuku.OnRequestPermissionResultListener listener = (request, grant) -> {
     if (request != REQUEST) return;
     if (getActivity() == null) return;
@@ -48,6 +59,49 @@ public final class ChatDemoDevicePlugin extends Plugin {
   }
   @PluginMethod public void status(PluginCall call) {
     getActivity().runOnUiThread(() -> call.resolve(state()));
+  }
+  @PluginMethod public void openDeveloperOptions(PluginCall call){
+    try{getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));call.resolve();}
+    catch(RuntimeException e){call.reject("DEVELOPER_OPTIONS_UNAVAILABLE");}
+  }
+  @PluginMethod public void readDisplay(PluginCall call){
+    main.post(()->{
+      if(!Boolean.TRUE.equals(call.getBoolean("confirmed",false))||!reading.compareAndSet(false,true)){call.reject("DEVICE_CONFIRM_REQUIRED_OR_BUSY");return;}
+      try{
+        if(!Shizuku.pingBinder()||Shizuku.isPreV11()||Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED)throw new SecurityException();
+        Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(new ComponentName(getContext().getPackageName(),DeviceReadService.class.getName()))
+          .processNameSuffix("display_query").daemon(false).version(1);
+        final AtomicBoolean complete=new AtomicBoolean();
+        final ServiceConnection[] connection=new ServiceConnection[1];
+        java.util.function.BiConsumer<JSObject,String> finish=(value,error)->main.post(()->{
+          if(!complete.compareAndSet(false,true))return;
+          try{Shizuku.unbindUserService(args,connection[0],true);}catch(RuntimeException ignored){}
+          reading.set(false);
+          if(error!=null)call.reject(error);else call.resolve(value);
+        });
+        connection[0]=new ServiceConnection(){
+          @Override public void onServiceConnected(ComponentName name,IBinder binder){
+            if(complete.get())return;
+            new Thread(()->{
+              Parcel data=Parcel.obtain(),reply=Parcel.obtain();
+              try{
+                if(!Shizuku.pingBinder()||Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED)throw new SecurityException();
+                data.writeInterfaceToken(DeviceReadService.DESCRIPTOR);
+                if(!binder.transact(DeviceReadService.QUERY,data,reply,0))throw new IllegalStateException();
+                reply.readException();String raw=reply.readString();
+                if(raw==null||raw.length()>8192)throw new IllegalStateException();
+                finish.accept(new JSObject(raw),null);
+              }catch(Exception e){finish.accept(null,"DEVICE_QUERY_FAILED");}
+              finally{reply.recycle();data.recycle();}
+            },"shizuku-display-query").start();
+          }
+          @Override public void onServiceDisconnected(ComponentName name){finish.accept(null,"DEVICE_DISCONNECTED");}
+        };
+        main.postDelayed(()->finish.accept(null,"DEVICE_QUERY_TIMEOUT"),18000);
+        try{Shizuku.bindUserService(args,connection[0]);}
+        catch(RuntimeException e){finish.accept(null,"DEVICE_BIND_FAILED");}
+      }catch(Exception e){reading.set(false);call.reject("SHIZUKU_PERMISSION_REQUIRED");}
+    });
   }
   @PluginMethod public void requestAccess(PluginCall call) {
     getActivity().runOnUiThread(() -> {

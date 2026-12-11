@@ -1,5 +1,5 @@
 /** User-selected extension capabilities are snapshotted per turn, never granted by a model. */
-export type HarnessExtensions={skillName?:string;skillText?:string;knowledgeText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
+export type HarnessExtensions={skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
 export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'skill';skillName?:string}
 export const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`] as const
 const KEY='chatdemo.harness.library.v1'
@@ -50,3 +50,15 @@ export function mcpConfig(url:string,tools:string):Pick<HarnessExtensions,'mcpUr
   if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.href.length>1024||!names.length||names.length>12||names.some(n=>!/^[A-Za-z0-9_-]{1,40}$/.test(n)))throw Error('MCP_CONFIG_INVALID')
   return {mcpUrl:u.href,mcpTools:names}
 }
+
+type DeviceBridge={readDisplay?:(options:{confirmed:boolean})=>Promise<unknown>;openDeveloperOptions?:()=>Promise<void>}
+function deviceBridge():DeviceBridge|undefined{return (window as Window & {Capacitor?:{Plugins?:{ChatDemoDevice?:DeviceBridge}}}).Capacitor?.Plugins?.ChatDemoDevice}
+export async function readDeviceDisplay():Promise<string>{
+  const bridge=deviceBridge();if(!bridge?.readDisplay)throw Error('DEVICE_UNAVAILABLE')
+  const value=await bridge.readDisplay({confirmed:true})
+  if(!value||typeof value!=='object')throw Error('DEVICE_INVALID')
+  const v=value as Record<string,unknown>
+  if(v.backend!=='shizuku'||(v.serviceUid!==0&&v.serviceUid!==2000)||typeof v.displaySize!=='string'||typeof v.displayDensity!=='string'||v.displaySize.length>2048||v.displayDensity.length>2048)throw Error('DEVICE_INVALID')
+  return 'Backend: Shizuku\nService UID: '+v.serviceUid+'\n'+v.displaySize+'\n'+v.displayDensity
+}
+export async function openDeviceDeveloperOptions():Promise<void>{const bridge=deviceBridge();if(!bridge?.openDeveloperOptions)throw Error('DEVICE_UNAVAILABLE');await bridge.openDeveloperOptions()}

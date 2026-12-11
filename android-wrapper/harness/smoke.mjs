@@ -19,7 +19,7 @@ const { DeepSeekHarness } = await import(pathToFileURL(join(install,'node_module
 const root = await mkdtemp(join(tmpdir(),'chatdemo-dsh-smoke-'))
 const calls = []
 const receivedPrompts = []
-let readFixture=false,readFixtureCalls=0;
+let readFixture=false,readFixtureCalls=0,extensionFixture=false,extensionFixtureCalls=0;
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'A'.repeat(43)
@@ -47,6 +47,24 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'content-type':'text/event-stream'})
     const data = value => res.write('data: '+JSON.stringify(value)+'\n\n')
     const event = value => res.write('event: '+value.type+'\ndata: '+JSON.stringify(value)+'\n\n')
+    if(extensionFixture&&openai){
+      const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_extension',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
+      extensionFixtureCalls++
+      if(extensionFixtureCalls===1){
+        assert.ok(body.tools.some(t=>t.function?.name==='skill'),'actual SDK skill loader advertised')
+        data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_skill',type:'function',function:{name:'skill',arguments:JSON.stringify({name:'mobile-fixture'})}}]}));data(chunk({},'tool_calls'))
+      }else if(extensionFixtureCalls===2){
+        const skill=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_skill')
+        assert.ok(skill&&JSON.stringify(skill.content).includes('MOBILE_SKILL_INSTRUCTIONS'),'actual imported skill content')
+        data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_knowledge',type:'function',function:{name:'read',arguments:JSON.stringify({file_path:'chatdemo-knowledge.txt'})}}]}));data(chunk({},'tool_calls'))
+      }else{
+        assert.equal(extensionFixtureCalls,3)
+        const knowledge=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_knowledge')
+        assert.ok(knowledge&&JSON.stringify(knowledge.content).includes('MOBILE_KNOWLEDGE_FIXTURE'),'actual local knowledge file content')
+        data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))
+      }
+      res.write('data: [DONE]\n\n');res.end();return
+    }
     if(readFixture&&openai){
       const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_read',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
       readFixtureCalls++
@@ -187,6 +205,15 @@ try {
     assert.match(toolOutput,/CHATDEMO_REAL_API_PASS/)
     assert.equal(Buffer.from(toolOutput.match(/CHATDEMO_CHAT_RESULT ([A-Za-z0-9+/=]+)/)[1],'base64').toString('utf8'),marker)
     console.log('actual SDK read/write/edit tools -> two inputs -> verified edited file -> fifth model round PASS')
+    readFixture=false;extensionFixture=true
+    const extensionOutput=await new Promise((ok,fail)=>{
+      const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],{stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
+      let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),120000)
+      child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);code===0?ok(output):fail(Error('SDK extensions fixture failed: '+code+' '+output.slice(-500)))})
+      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,extensions:{skillName:'mobile-fixture',skillText:'---\nname: mobile-fixture\ndescription: Mobile fixture skill\n---\nMOBILE_SKILL_INSTRUCTIONS',knowledgeText:'[Source: fixture.txt | lines 1–1]\nMOBILE_KNOWLEDGE_FIXTURE'},prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Load mobile-fixture and read selected knowledge.'}]})}))
+    })
+    assert.equal(extensionFixtureCalls,3);assert.match(extensionOutput,/CHATDEMO_REAL_API_PASS/)
+    console.log('actual SDK imported skill -> selected knowledge -> final model response PASS')
     for (const transcript of receivedPrompts.slice(4,6)) {
       assert.ok(transcript.includes('中文上下文'))
       assert.ok(transcript.includes('fixture answer'))

@@ -32,6 +32,7 @@ final class HarnessProviderProbe implements AutoCloseable {
   void enableSelectedFile(){toolPolicy.enableInput();}
   void enableExtensions(JSONObject ext)throws Exception{
     if(ext.has("knowledgeText"))toolPolicy.enableKnowledge();
+    if(ext.has("deviceText"))toolPolicy.enableDevice();
     if(ext.has("skillName"))toolPolicy.enableSkill(ext.getString("skillName"));
     if(ext.has("shellCommand"))toolPolicy.enableShell(ext.getString("shellCommand"));
     if(ext.has("mcpUrl")){List<String> names=new ArrayList<>();org.json.JSONArray array=ext.getJSONArray("mcpTools");for(int i=0;i<array.length();i++)names.add(array.getString(i));toolPolicy.enableMcp(ext.getString("mcpUrl"),names);}

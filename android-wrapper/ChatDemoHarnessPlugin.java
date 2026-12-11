@@ -135,9 +135,9 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private static org.json.JSONObject validateExtensions(org.json.JSONObject input,boolean readTool)throws Exception{
     if(input==null)return new org.json.JSONObject();
     if(!readTool&&input.length()>0)throw new IOException("EXTENSION_DISABLED");
-    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","skillName","skillText","shellCommand","mcpUrl","mcpTools"));
+    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools"));
     for(Iterator<String> keys=input.keys();keys.hasNext();)if(!allowed.contains(keys.next()))throw new IOException("EXTENSION_CONFIG_INVALID");
-    for(String key:new String[]{"knowledgeText","skillText"})if(input.has(key)){
+    for(String key:new String[]{"knowledgeText","deviceText","skillText"})if(input.has(key)){
       Object value=input.get(key);if(!(value instanceof String)||((String)value).trim().isEmpty()||((String)value).indexOf(0)>=0||((String)value).getBytes(StandardCharsets.UTF_8).length>8192)throw new IOException("EXTENSION_TEXT_INVALID");
     }
     if(input.has("skillName")!=input.has("skillText"))throw new IOException("SKILL_INVALID");

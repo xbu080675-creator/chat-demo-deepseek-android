@@ -17,9 +17,10 @@ final class HarnessToolPolicy {
       this.id=id;this.name=name;this.path=path;this.preview=preview;this.nextOutput=nextOutput;
     }
   }
-  static final String KNOWLEDGE="chatdemo-knowledge.txt";
+  static final String KNOWLEDGE="chatdemo-knowledge.txt", DEVICE="chatdemo-device-info.txt";
   static final Set<String> SHELL_COMMANDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("pwd","node --version","python3 --version","python3 -c 'print(\"Hello, World!\")'","node -e 'console.log(\"Hello, World!\")'")));
-  private boolean input,write,knowledge;
+  private boolean input,write,knowledge,device;
+  void enableDevice(){device=true;}
   private String skillName,shellCommand,mcpUrl;
   private final Set<String> mcpNames=new LinkedHashSet<>();
   void enableKnowledge(){knowledge=true;}
@@ -72,7 +73,7 @@ final class HarnessToolPolicy {
     }
     String path=string(args,"file_path");
     if("read".equals(name)){
-      if(args.size()!=1||!(RUNTIME.equals(path)||input&&INPUT.equals(path)||knowledge&&KNOWLEDGE.equals(path)||expectedOutput!=null&&OUTPUT.equals(path)))
+      if(args.size()!=1||!(RUNTIME.equals(path)||input&&INPUT.equals(path)||knowledge&&KNOWLEDGE.equals(path)||device&&DEVICE.equals(path)||expectedOutput!=null&&OUTPUT.equals(path)))
         throw new IOException("TOOL_PATH_NOT_ALLOWED");
       return new Action(id,name,path,"",null);
     }
@@ -109,6 +110,7 @@ final class HarnessToolPolicy {
       if("skill".equals(a.name))valid=text.contains("<skill_content")&&text.length()<=65536;
       else if("bash".equals(a.name)||mcpNames.contains(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
       else if(KNOWLEDGE.equals(a.path))valid=text.contains("CHATDEMO_KNOWLEDGE");
+      else if(DEVICE.equals(a.path))valid=text.contains("CHATDEMO_DEVICE_INFO");
       else if("write".equals(a.name))valid=text.contains("Created file")&&text.contains(OUTPUT);
       else if("edit".equals(a.name))valid=text.contains(OUTPUT)&&text.contains("has been updated successfully.");
       else if(RUNTIME.equals(a.path))valid=text.contains("CHATDEMO_RUNTIME_INFO");

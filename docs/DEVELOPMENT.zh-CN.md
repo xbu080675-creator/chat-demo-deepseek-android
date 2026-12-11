@@ -314,7 +314,7 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 
 ### 15.6 扩展能力集中接入（未交付）
 - 复用固定上游 SDK 的 skill-filesystem/tool-skill、mcp-manager、tool-bash/bash-sandbox；统一 per-turn extension snapshot，从工作区弹层传入原生校验、relay 工具白名单、审批和 SDK patch。Skills 支持本地 SKILL.md 导入、存储、删除、显式选用及真实上游加载；仅允许该名称。知识库为本地持久文本库（24项、单项8 KiB），关键词片段检索、来源及行号，检索后显式选择、本轮读取批准才发送，不是向量数据库或 PDF 索引。
-- MCP：用户明确指定无凭据 HTTPS Streamable HTTP 服务、手工允许原始工具名（最多12项），实际 schema 由 SDK 连接/发现，拒绝未授权名称；每次调用预览完整 JSON 参数并审批。暂不支持 OAuth、stdio、自动安装、持久服务状态或网络连接诊断；不可把 HTTPS 用户配置视为隔离。Shell：启用上游 bash-sandbox、禁止后台和超时晋升，仅5条固定诊断/Hello World 命令、每轮最多一次，拒绝额外字段与任何权限升级，不绕过沙箱；Android PRoot 下可用性未证明，通用 Shell 未开放。真实 MCP/Skills/Shell 真机仍待验证，新增本地检索与策略测试。Shizuku/ADB 执行能力尚未接入，本阶段集中开发继续，酒馆协作边界不变。
+- MCP：用户明确指定无凭据 HTTPS Streamable HTTP 服务、手工允许原始工具名（最多12项），实际 schema 由 SDK 连接/发现，拒绝未授权名称；每次调用预览完整 JSON 参数并审批。暂不支持 OAuth、stdio、自动安装、持久服务状态或网络连接诊断；不可把 HTTPS 用户配置视为隔离。Shell：启用上游 bash-sandbox、禁止后台和超时晋升，仅5条固定诊断/Hello World 命令、每轮最多一次，拒绝额外字段与任何权限升级，不绕过沙箱；Android PRoot 下可用性未证明，通用 Shell 未开放。真实 MCP/Skills/Shell 真机仍待验证，新增本地检索与策略测试。Shizuku 新增显式设备显示诊断：UserService 仅固定 wm size/density、无任意命令入口、校验调用 app UID，超时断开；用户主动确认采集，选用诊断副本后仍须 Agent read 审批。ADB 仅系统开发者选项入口，独立配对、连接、命令未实现。新增真实 SDK skill + knowledge 文件 fixture；均未等同真机验证。本阶段集中开发继续，酒馆协作边界不变。
 
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
