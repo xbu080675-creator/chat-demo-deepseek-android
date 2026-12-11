@@ -33,6 +33,103 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile String result = "not-tested";
   private volatile String providerStatus="not-tested", providerDetail="";
   private volatile HarnessProviderProbe relay;
+  private final Object chatLock=new Object();
+  private volatile String chatId="", chatState="idle", chatError="";
+  private final StringBuilder chatText=new StringBuilder();
+  private static final int CHAT_LIMIT=524288;
+  private JSObject chatSnapshot(){
+    synchronized(chatLock){
+      JSObject out=new JSObject();out.put("id",chatId);out.put("state",chatState);
+      out.put("text",chatText.toString());out.put("error",chatError);return out;
+    }
+  }
+  @PluginMethod public synchronized void startChat(PluginCall call){
+    String id=call.getString("requestId",""),profileId=call.getString("profileId",""),base=call.getString("baseUrl",""),
+      mode=call.getString("mode",""),model=call.getString("model",""),prompt=call.getString("prompt","");
+    if(!id.matches("[A-Za-z0-9_-]{1,100}")||!profileId.matches("[A-Za-z0-9_-]{1,64}")||
+      prompt.trim().isEmpty()||prompt.getBytes(StandardCharsets.UTF_8).length>131072){
+      call.reject("INVALID_CHAT_REQUEST");return;
+    }
+    if(!"smoke-passed".equals(phase)||!bundled()){call.reject("LOCAL_SMOKE_REQUIRED");return;}
+    if(!CHECK_ACTIVE.compareAndSet(false,true)){call.reject("HARNESS_BUSY");return;}
+    synchronized(chatLock){chatId=id;chatText.setLength(0);chatState="running";chatError="";}
+    running=true;cancelled=false;phase="chat-running";
+    new Thread(()->runChat(profileId,base,mode,model,prompt),"harness-chat").start();
+    call.resolve(chatSnapshot());
+  }
+  @PluginMethod public void pollChat(PluginCall call){
+    synchronized(chatLock){
+      if(!chatId.equals(call.getString("requestId",""))||chatId.isEmpty()){call.reject("CHAT_NOT_FOUND");return;}
+      call.resolve(chatSnapshot());
+    }
+  }
+  @PluginMethod public synchronized void cancelChat(PluginCall call){
+    if(chatId.equals(call.getString("requestId",""))&&"running".equals(chatState))stop();
+    call.resolve();
+  }
+  private void runChat(String profileId,String base,String mode,String model,String prompt){
+    Thread relayThread=null;
+    try{
+      org.json.JSONObject profile=new ApiKeyVault(getContext()).activeProfile(profileId);
+      org.json.JSONObject provider=profile.getJSONObject("provider");
+      if(!base.equals(provider.getString("baseUrl"))||!mode.equals(provider.getString("mode"))||
+        !model.equals(provider.getString("model")))throw new IOException("PROFILE_CHANGED");
+      Path root=existingRoot(pinnedIdentity());
+      if(root==null)throw new IOException("LOCAL_SMOKE_REQUIRED");
+      ensureActive();
+      HarnessProviderProbe probe=new HarnessProviderProbe(profile,2048,delta->{
+        synchronized(chatLock){
+          if(chatText.length()+delta.length()>CHAT_LIMIT)throw new IllegalStateException("OUTPUT_LIMIT");
+          chatText.append(delta);
+        }
+      });relay=probe;
+      relayThread=new Thread(probe::serve,"harness-chat-relay");relayThread.setDaemon(true);relayThread.start();
+      ensureActive();
+      Process child=guestProcess(root,"/opt/chatdemo/android-check/real-probe.mjs").start();
+      process=child;if(cancelled)child.destroyForcibly();
+      org.json.JSONObject config=probe.config().put("prompt",prompt);
+      try(OutputStream out=child.getOutputStream()){out.write(config.toString().getBytes(StandardCharsets.UTF_8));}
+      final boolean[] passed={false};final String[] answer={null};
+      Thread reader=new Thread(()->{
+        try(InputStream in=child.getInputStream()){
+          ByteArrayOutputStream line=new ByteArrayOutputStream();int n;boolean overflow=false;
+          while((n=in.read())!=-1){
+            if(n=='\n'){
+              if(!overflow){
+                String s=new String(line.toByteArray(),StandardCharsets.UTF_8).trim();
+                if(s.equals("CHATDEMO_REAL_API_PASS"))passed[0]=true;
+                else if(s.startsWith("CHATDEMO_CHAT_RESULT ")&&answer[0]==null){
+                  byte[] bytes=android.util.Base64.decode(s.substring("CHATDEMO_CHAT_RESULT ".length()),android.util.Base64.DEFAULT);
+                  if(bytes.length<=CHAT_LIMIT)answer[0]=new String(bytes,StandardCharsets.UTF_8);
+                }
+              }
+              overflow=false;line.reset();
+            }else if(line.size()<720000)line.write(n);else overflow=true;
+          }
+        }catch(Exception ignored){}
+      },"harness-chat-output");reader.setDaemon(true);reader.start();
+      if(!child.waitFor(180,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("CHAT_TIMEOUT");}
+      reader.join(5000);relayThread.join(5000);ensureActive();
+      if(child.exitValue()!=0||reader.isAlive()||!passed[0]||answer[0]==null||!probe.succeeded())throw new IOException("SDK_CHAT_FAILED");
+      synchronized(chatLock){
+        // The UI receives validated relay text while the real SDK consumes it.
+        // Never silently mark a different SDK final answer as completed.
+        if(!chatText.toString().trim().equals(answer[0].trim()))throw new IOException("SDK_TEXT_MISMATCH");
+        chatState="done";
+      }
+    }catch(Exception e){
+      synchronized(chatLock){
+        chatState=cancelled?"cancelled":"error";
+        String code=e.getMessage();
+        chatError=code!=null&&code.matches("[A-Z_]{3,40}")?code:e.getClass().getSimpleName();
+        HarnessProviderProbe active=relay;if(active!=null)chatError+=" / "+active.status();
+      }
+    }finally{
+      HarnessProviderProbe active=relay;if(active!=null)active.close();relay=null;
+      Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
+      cleanupBridge();phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);
+    }
+  }
   private volatile boolean installedRuntime;
   private Path bridgeDir;
   private static final String[] BRIDGE_FILES={"smoke.mjs","real-probe.mjs","upstream.json"};
