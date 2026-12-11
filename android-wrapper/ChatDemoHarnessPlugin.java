@@ -111,6 +111,35 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       out.put("text",chatText.toString());out.put("thinking",chatThinking.toString());out.put("usage",chatUsage);out.put("citations",chatCitations);out.put("finishReason",chatFinish);out.put("error",chatError);return out;
     }
   }
+  private Path runtimeStorageBase(){return getContext().getNoBackupFilesDir().toPath().resolve("harness-bundles");}
+  private JSObject storageSnapshot()throws Exception{
+    String pin=pinnedIdentity();JSArray rows=new JSArray();long runtimeBytes=0,removableBytes=0;
+    for(RuntimeStorage.Entry row:RuntimeStorage.list(runtimeStorageBase(),pin,System.currentTimeMillis())){
+      JSObject item=new JSObject();item.put("name",row.name);item.put("kind",row.kind);item.put("bytes",row.bytes);item.put("removable",row.removable);rows.put(item);
+      runtimeBytes=Math.addExact(runtimeBytes,row.bytes);if(row.removable)removableBytes=Math.addExact(removableBytes,row.bytes);
+    }
+    JSObject out=new JSObject();out.put("runtimes",rows);out.put("runtimeBytes",runtimeBytes);out.put("removableBytes",removableBytes);
+    out.put("sessionBytes",RuntimeStorage.bytes(sessionStore()));out.put("cacheBytes",RuntimeStorage.bytes(getContext().getCacheDir().toPath()));
+    out.put("apkBytes",new File(getContext().getApplicationInfo().sourceDir).length());out.put("availableBytes",new StatFs(getContext().getDataDir().getPath()).getAvailableBytes());
+    out.put("ready","smoke-passed".equals(phase)&&!running&&existingRoot(pin)!=null);return out;
+  }
+  @PluginMethod public void storageInfo(PluginCall call){
+    if(!bundled()){call.reject("STORAGE_UNAVAILABLE");return;}
+    if(!CHECK_ACTIVE.compareAndSet(false,true)){call.reject("STORAGE_BUSY");return;}
+    new Thread(()->{try{call.resolve(storageSnapshot());}catch(Exception e){call.reject("STORAGE_SCAN_FAILED");}finally{CHECK_ACTIVE.set(false);}},"harness-storage-scan").start();
+  }
+  @PluginMethod public synchronized void removeOldRuntime(PluginCall call){
+    if(!bundled()){call.reject("STORAGE_UNAVAILABLE");return;}
+    String name=call.getString("name","");
+    if(!Boolean.TRUE.equals(call.getBoolean("confirmed",false))||running||!"smoke-passed".equals(phase)||!CHECK_ACTIVE.compareAndSet(false,true)){call.reject("STORAGE_CLEANUP_UNAVAILABLE");return;}
+    new Thread(()->{
+      try{
+        String pin=pinnedIdentity();Path root=existingRoot(pin);
+        if(root==null||!hasReceipt(root,pin))throw new IOException("STORAGE_CURRENT_UNVERIFIED");
+        RuntimeStorage.remove(runtimeStorageBase(),pin,name,System.currentTimeMillis());call.resolve(storageSnapshot());
+      }catch(Exception e){call.reject("STORAGE_CLEANUP_FAILED");}finally{CHECK_ACTIVE.set(false);}
+    },"harness-storage-cleanup").start();
+  }
   private Path sessionStore() {
     return getContext().getNoBackupFilesDir().toPath().resolve("harness-sessions-v1");
   }
@@ -307,6 +336,54 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         JSObject out=new JSObject();out.put("saved",true);call.resolve(out);
       }catch(Exception e){call.reject("ARTIFACT_EXPORT_FAILED");}
     },"harness-artifact-export").start();
+  }
+  private synchronized byte[] diagnosticReport(String conversation)throws Exception{
+    if(conversation.isEmpty())throw new IOException("INVALID_CONVERSATION_ID");
+    org.json.JSONArray rows=HarnessTaskJournal.history(conversationMirror(conversation),running&&conversation.equals(activeConversation)?chatId:"");
+    org.json.JSONArray tasks=new org.json.JSONArray();
+    for(int i=0;i<rows.length();i++){
+      org.json.JSONObject row=rows.getJSONObject(i),safe=new org.json.JSONObject();
+      safe.put("mode",row.getString("mode"));safe.put("state",row.getString("state"));safe.put("elapsedMs",Math.max(0,row.getLong("updatedAt")-row.getLong("createdAt")));
+      org.json.JSONArray events=row.getJSONArray("events"),clean=new org.json.JSONArray();
+      for(int j=0;j<events.length();j++){
+        org.json.JSONObject event=events.getJSONObject(j);String kind=event.getString("kind");
+        if(!kind.matches("[a-z][a-z0-9-]{0,63}"))continue;
+        org.json.JSONObject item=new org.json.JSONObject();item.put("kind",kind);item.put("state",event.getString("state"));
+        item.put("offsetMs",Math.max(0,event.getLong("at")-row.getLong("createdAt")));clean.put(item);
+      }safe.put("events",clean);tasks.put(safe);
+    }
+    org.json.JSONObject report=new org.json.JSONObject();
+    report.put("schema",1);report.put("appVersion",getContext().getPackageManager().getPackageInfo(getContext().getPackageName(),0).versionName);
+    report.put("sdkInt",Build.VERSION.SDK_INT);report.put("runtimePin",pinnedIdentity());report.put("runtimeState",phase);
+    report.put("shellCheck",shellCheck);report.put("shellDiagnostic",shellDiagnostic);report.put("tasks",tasks);
+    return report.toString(2).getBytes(StandardCharsets.UTF_8);
+  }
+  @PluginMethod public void exportDiagnostics(PluginCall call){
+    if(!bundled()){call.reject("DIAGNOSTICS_UNAVAILABLE");return;}
+    try{
+      diagnosticReport(call.getString("conversationId",""));
+      Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);
+      intent.setType("application/zip");intent.putExtra(Intent.EXTRA_TITLE,"agent-diagnostics.zip");
+      startActivityForResult(call,intent,"onDiagnosticDestination");
+    }catch(Exception e){call.reject("DIAGNOSTICS_UNAVAILABLE");}
+  }
+  @ActivityCallback private void onDiagnosticDestination(PluginCall call,ActivityResult result){
+    if(call==null)return;
+    if(result.getResultCode()!=Activity.RESULT_OK){JSObject out=new JSObject();out.put("saved",false);call.resolve(out);return;}
+    Intent data=result.getData();Uri uri=data==null?null:data.getData();
+    if(uri==null||!"content".equals(uri.getScheme())){call.reject("DIAGNOSTICS_DESTINATION_INVALID");return;}
+    new Thread(()->{
+      try{
+        byte[] report=diagnosticReport(call.getString("conversationId",""));
+        try(OutputStream out=getContext().getContentResolver().openOutputStream(uri,"wt")){
+          if(out==null)throw new IOException("DIAGNOSTICS_DESTINATION_INVALID");
+          try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(out)){
+            zip.putNextEntry(new ZipEntry("diagnostics.json"));zip.write(report);zip.closeEntry();
+          }
+        }
+        JSObject out=new JSObject();out.put("saved",true);call.resolve(out);
+      }catch(Exception e){call.reject("DIAGNOSTICS_EXPORT_FAILED");}
+    },"harness-diagnostics-export").start();
   }
   @PluginMethod public void answerReadTool(PluginCall call){
     HarnessProviderProbe active=relay;

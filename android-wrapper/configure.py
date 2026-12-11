@@ -196,7 +196,7 @@ public class ChatDemoBarsPlugin extends Plugin {
 
 (java / 'RuntimeFiles.java').write_text((Path(__file__).parent / 'RuntimeFiles.java').read_text())
 
-for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProviderProbe.java', 'HarnessTaskJournal.java', 'HarnessToolPolicy.java', 'HarnessUsageAccumulator.java', 'DeviceReadService.java', 'HarnessMcpDiscovery.java', 'HarnessMcpRelay.java', 'HarnessOfflineRelayFixture.java', 'LocalAdbService.java', 'ChatDemoAdbPlugin.java']:
+for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProviderProbe.java', 'HarnessTaskJournal.java', 'HarnessToolPolicy.java', 'HarnessUsageAccumulator.java', 'DeviceReadService.java', 'HarnessMcpDiscovery.java', 'HarnessMcpRelay.java', 'HarnessOfflineRelayFixture.java', 'RuntimeStorage.java', 'LocalAdbService.java', 'ChatDemoAdbPlugin.java']:
     (java / filename).write_text((Path(__file__).parent / filename).read_text())
 
 # JVM test uses real TLS and JSON, not Android stub implementations or paid APIs.
@@ -205,3 +205,4 @@ test_java.mkdir(parents=True, exist_ok=True)
 (test_java / 'HarnessMcpTransportTest.java').write_text((Path(__file__).parent / 'harness/HarnessMcpTransportTest.java').read_text())
 
 (test_java / 'HarnessProviderRelayTest.java').write_text((Path(__file__).parent / 'harness/HarnessProviderRelayTest.java').read_text())
+(test_java / 'RuntimeStorageTest.java').write_text((Path(__file__).parent / 'harness/RuntimeStorageTest.java').read_text())

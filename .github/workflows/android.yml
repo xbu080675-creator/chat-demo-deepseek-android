@@ -350,6 +350,20 @@ jobs:
                   assert apk.getinfo("lib/arm64-v8a/" + name).file_size > 0, name
           PY
 
+      - name: Measure actual APK and runtime size
+        if: github.ref == 'refs/heads/integration/harness-android'
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 android-wrapper/harness/report-size.py "apk-output/chat-demo-android-v$APP_VERSION.apk" "$RUNNER_TEMP/harness-bundle/rootfs.zip" runtime-size.json
+      - name: Retain runtime size report
+        if: github.ref == 'refs/heads/integration/harness-android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-size-report
+          path: runtime-size.json
+          if-no-files-found: error
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
