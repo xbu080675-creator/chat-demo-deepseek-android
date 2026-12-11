@@ -109,3 +109,10 @@
 - 7199e25：[Android 48791554607](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48791554607) 完成成功；第03/04路径/导入修复与新增14项测试未取得真机复测。
 - c4d7e30：[Android 48797854666](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48797854666) 完成成功；常驻开关实现但非持久 workspace。
 - 本次提交只更新文档，未改应用代码、未提升版本、未发布 APK。先从 P0 真实工作区和 SDK 会话契约着手。原详细开发文档、历史及验收文件继续保留。
+
+## 运行时体积专项（2026-12-12）
+用户指出 DSH Go 的包/应用体积约200–300 MB，而本项目接近600 MB；参考端究竟是下载包、安装后应用还是含运行时数据的总占用尚未核实，不做等口径实测结论。v0.0.39 Android CI 48838599050 成功，签名产物 artifact 16553855453 大小542192767 bytes（外层 artifact 统计，不是精确 APK 文件长度）；其构建日志明确 rootfs.zip 为491 MiB（约515 MB），固定 guest artifact 为514675606 bytes。约95%体积来自完整 guest，而非 UI。当前 Dockerfile.candidate 同时保留 Ubuntu、curl、xz-utils、git、Python3、make、g++、file、官方 Node 全量发行目录、pnpm、DSH CLI 和 SDK 依赖，构建/运行依赖尚未分层。不能据此断言任一包可以删除或具体可节省多少。
+- 优先建立 APK 和 rootfs ZIP 的按路径、压缩/展开字节、重复内容、ABI、原生 ELF、npm 依赖、apt 包及硬链接物化占用报告；构建后记录总下载体积和展开运行时大小，设备另记录 APK、应用私有数据、缓存与旧 runtime 占用。禁止上传用户文件或密钥。
+- 试验 build/runtime 分层：仅剔除经依赖分析与实测证明不需要的构建工具、缓存、非运行资源及重复发行物；保留 SDK/CLI 工具完整性、Python/Git/包管理等用户实际需要的能力（可以独立按需安装），动态链接库、证书、许可证、原生模块、MCP/Skills 及所有既有 smoke fixture。不能以删除功能冒充减重。
+- 区分完整离线首装与轻量更新/独立运行时包。考虑基于固定签名与 manifest/hash 验证的独立 ABI runtime 分层；已安装且校验成功的 guest 继续复用，不重复下载/解压。首次安装流程明确空间需求与离线选项，更新原子切换、可回滚，清理旧 runtime 前确认无任务/依赖。不能仅将体积移到下载缓存就宣称安装总占用降低。
+- 初步优化目标：同功能完整安装包尽量接近300 MB，是否可行由精确报告、候选构建和真机测试决定；轻量更新包独立评估，不作确定大小承诺。本专项不阻塞 v0.0.39 UI 真机验收，不改当前 pin 或已签名 APK。待实际优化版本具备完整回归证据再替换 guest。
