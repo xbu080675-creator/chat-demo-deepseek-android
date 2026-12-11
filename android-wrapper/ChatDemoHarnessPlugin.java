@@ -135,9 +135,19 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private static org.json.JSONObject validateExtensions(org.json.JSONObject input,boolean readTool)throws Exception{
     if(input==null)return new org.json.JSONObject();
     if(!readTool&&input.length()>0)throw new IOException("EXTENSION_DISABLED");
-    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools","maxCalls","documents"));
+    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools","maxCalls","documents","outputSeed","webUrls"));
     for(Iterator<String> keys=input.keys();keys.hasNext();)if(!allowed.contains(keys.next()))throw new IOException("EXTENSION_CONFIG_INVALID");
     if(input.has("maxCalls")){Object budget=input.get("maxCalls");if(!(budget instanceof Number)||(((Number)budget).doubleValue()!=4&&((Number)budget).doubleValue()!=8))throw new IOException("TOOL_BUDGET_INVALID");}
+    if(input.has("outputSeed")){
+      Object seed=input.get("outputSeed");if(!(seed instanceof String)||((String)seed).indexOf(0)>=0||((String)seed).getBytes(StandardCharsets.UTF_8).length>16384||!StandardCharsets.UTF_8.newEncoder().canEncode((String)seed))throw new IOException("OUTPUT_SEED_INVALID");
+    }
+    if(input.has("webUrls")){
+      org.json.JSONArray urls=input.getJSONArray("webUrls");Set<String> seen=new HashSet<>();if(urls.length()<1||urls.length()>6)throw new IOException("WEB_URL_LIMIT");
+      for(int i=0;i<urls.length();i++){
+        if(!(urls.get(i) instanceof String))throw new IOException("WEB_URL_INVALID");String url=urls.getString(i);java.net.URI uri=new java.net.URI(url);String host=uri.getHost();
+        if(url.length()>2048||!"https".equals(uri.getScheme())||host==null||!host.matches("(?i)[a-z0-9-]+(?:\\.[a-z0-9-]+)+")||!host.matches("(?i).*\\.[a-z]{2,63}")||host.toLowerCase(Locale.ROOT).endsWith(".local")||host.toLowerCase(Locale.ROOT).endsWith(".internal")||uri.getUserInfo()!=null||uri.getRawFragment()!=null||uri.getPort()!=-1||!seen.add(url))throw new IOException("WEB_URL_INVALID");
+      }
+    }
     if(input.has("documents")){
       org.json.JSONArray docs=input.getJSONArray("documents");Set<String> seen=new HashSet<>();int total=0;
       if(docs.length()<1||docs.length()>8)throw new IOException("DOCUMENT_LIMIT");
@@ -188,7 +198,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     boolean writeTool=Boolean.TRUE.equals(call.getBoolean("writeTool",false));
     if(writeTool&&(!readTool||conversation.isEmpty())){CHECK_ACTIVE.set(false);call.reject("TOOL_WRITE_NOT_ALLOWED");return;}
     final org.json.JSONObject extensions;
-    try{extensions=validateExtensions(call.getObject("extensions"),readTool);}
+    try{extensions=validateExtensions(call.getObject("extensions"),readTool);if(extensions.has("outputSeed")&&!writeTool)throw new IOException("OUTPUT_SEED_INVALID");}
     catch(Exception e){CHECK_ACTIVE.set(false);call.reject("EXTENSION_CONFIG_INVALID");return;}
     String workspaceText=call.getString("workspaceText");
     if(workspaceText!=null&&(!readTool||workspaceText.trim().isEmpty()||workspaceText.indexOf(0)>=0||workspaceText.getBytes(StandardCharsets.UTF_8).length>8192)){CHECK_ACTIVE.set(false);call.reject("WORKSPACE_FILE_INVALID");return;}

@@ -1,6 +1,6 @@
 /** User-selected extension capabilities are snapshotted per turn, never granted by a model. */
 export type WorkspaceDocument={alias:string;title:string;text:string}
-export type HarnessExtensions={maxCalls?:4|8;documents?:WorkspaceDocument[];skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
+export type HarnessExtensions={outputSeed?:string;webUrls?:string[];maxCalls?:4|8;documents?:WorkspaceDocument[];skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
 export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'skill'|'document';skillName?:string}
 export const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`] as const
 const KEY='chatdemo.harness.library.v1'
@@ -140,4 +140,19 @@ export async function readLocalAdbDisplay():Promise<string>{
   const v=value as Record<string,unknown>
   if(v.backend!=='adb'||typeof v.displaySize!=='string'||typeof v.displayDensity!=='string'||v.displaySize.length>2048||v.displayDensity.length>2048)throw Error('ADB_RESULT_INVALID')
   return 'Backend: Local ADB\n'+v.displaySize+'\n'+v.displayDensity
+}
+
+/** Save an explicit copy of a finished output to the local document library. */
+export function saveOutputToLibrary(name:string,text:string):LibraryEntry{
+  const entry:LibraryEntry={id:crypto.randomUUID(),name:name.slice(0,160),text,kind:'document'}
+  saveLibrary([...loadLibrary(),entry]);return entry
+}
+export function selectedWebUrls(text:string):string[]{
+  const urls=[...new Set(text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(value=>{
+    const u=new URL(value)
+    if(u.protocol!=='https:'||u.username||u.password||u.hash||u.port||!/^([a-z0-9-]+\.)+[a-z]{2,63}$/i.test(u.hostname)||/\.(local|internal)$/i.test(u.hostname)||u.href.length>2048)throw Error('WEB_URL_INVALID')
+    return u.href
+  }))]
+  if(!urls.length||urls.length>6)throw Error('WEB_URL_LIMIT')
+  return urls
 }

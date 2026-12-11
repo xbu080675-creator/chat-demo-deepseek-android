@@ -1,6 +1,5 @@
 import { useEffect,useState } from 'react'
 import { getLocalAdbStatus,pairLocalAdb,connectLocalAdb,disconnectLocalAdb,readLocalAdbDisplay,type LocalAdbStatus } from '../../services/harness/extensions.js'
-import styles from './ChatInput.module.css'
 export function LocalAdbPanel({zh,onRead}:{zh:boolean;onRead:(text:string)=>void}){
   const [status,setStatus]=useState<LocalAdbStatus>('disconnected')
   const [pairPort,setPairPort]=useState(''),[code,setCode]=useState(''),[port,setPort]=useState('')

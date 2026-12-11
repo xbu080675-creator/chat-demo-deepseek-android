@@ -40,6 +40,9 @@ final class HarnessToolPolicy {
     mcpUrl=url;for(String name:names)mcpNames.add("mcp__mobile__"+name);
   }
   private String expectedOutput;
+  private final Set<String> webUrls=new LinkedHashSet<>();
+  void seedOutput(String value)throws IOException{if(!write||expectedOutput!=null)throw new IOException("OUTPUT_SEED_INVALID");checkText(value);expectedOutput=value;}
+  void enableWeb(Collection<String> urls)throws IOException{if(urls.isEmpty()||urls.size()>6)throw new IOException("WEB_URL_LIMIT");for(String url:urls)if(!webUrls.add(url))throw new IOException("WEB_URL_INVALID");}
   private final Map<String,Action> approved=new LinkedHashMap<>();
   private final Map<String,String> results=new HashMap<>();
   void enableInput(){input=true;}
@@ -54,6 +57,7 @@ final class HarnessToolPolicy {
     if(skillName!=null)names.add("skill");
     if(shellCommand!=null)names.add("bash");
     names.addAll(mcpNames);
+    if(!webUrls.isEmpty())names.add("web_fetch");
     return names;
   }
   private static String string(Map<String,?> args,String key)throws IOException{
@@ -66,6 +70,10 @@ final class HarnessToolPolicy {
   Action validate(String id,String name,Map<String,?> args)throws IOException{
     if(!id.matches("[A-Za-z0-9_-]{1,256}")||approved.containsKey(id)||!offeredTools().contains(name))
       throw new IOException("TOOL_NOT_ALLOWED");
+    if("web_fetch".equals(name)){
+      String url=string(args,"url");if(args.size()!=1||!webUrls.contains(url))throw new IOException("WEB_URL_NOT_ALLOWED");
+      return new Action(id,name,url,url,null);
+    }
     if("skill".equals(name)){
       String skill=string(args,"name");if(args.size()!=1||!skill.equals(skillName))throw new IOException("SKILL_NOT_ALLOWED");
       return new Action(id,name,skill,"Load selected skill instructions into the model context.",null);
@@ -132,7 +140,8 @@ final class HarnessToolPolicy {
       String previous=results.get(id);
       if(previous!=null&&!previous.equals(text))throw new IOException("SDK_TOOL_RESULT_CHANGED");
       boolean valid;
-      if("glob".equals(a.name)||"grep".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
+      if("web_fetch".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
+      else if("glob".equals(a.name)||"grep".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
       else if(documents.contains(a.path))valid=text.contains("/"+a.path+"</path>")&&text.contains("<type>file</type>");
       else if("skill".equals(a.name))valid=text.contains("<skill_content")&&text.length()<=65536;
       else if("bash".equals(a.name)||mcpNames.contains(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;

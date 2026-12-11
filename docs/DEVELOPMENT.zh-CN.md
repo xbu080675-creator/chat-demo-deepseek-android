@@ -325,6 +325,10 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 ### 15.9 独立本机 ADB 会话（未交付）
 - 固定 libadb-android 3.1.1（上游 Apache-2.0/GPL 双许可，需在交付前审查 JitPack 产物及传递依赖许可证）、Conscrypt、BouncyCastle。单独非 exported :local_adb 进程处理 Android 11+ 127.0.0.1 配对与连接，用户分别输入系统配对端口、六位码和连接端口；无任意 host 参数、无 ADB server/listener，无自动权限请求。进程内临时 RSA 证书与密钥，配对码不持久化、不进入 SDK/任务记录；UI 手动确认，单次 operation、25秒 watchdog 杀死阻塞的 ADB 进程，连接/查询失败结束会话。断开不等于系统忘记设备，提示在无线调试设置撤销授权。固定 wm size/density 查询经用户选择的诊断副本进入 Agent read 审批；任意 shell/设备控制仍未开放。库未经过安全审计且 TLS 实现不校验一般 PKI 证书，因此限制本机回环，不支持远程 ADB；真正配对、连接、断开和输出完整性仍须 Android 真机验证。新增桥接前端测试，不声称设备可用或完整 ADB。上轮多文档 APK 构建已通过；MCP 发现及实际调用 CI 待核验。仍不更改版本或交付中间 APK。
 
+### 15.10 跨任务产物与明确来源网页读取（未交付）
+- 修正 ADB 面板 TS6133 未使用 import 构建失败。前一轮真实 MCP 及 Android CI 已通过。任务产物可显式复制到本地文档库，下一轮选择独立可编辑副本；原生在允许写入时初始化预期文本，SDK 创建实际临时副本，后续只允许 read/edit，最终仍逐字节核对并保存新的任务产物，不覆盖前版。空白产物复制受现有库校验限制。
+- 网页读取启用真实上游 web-fetch-http / tool-web 的 fetch-only 能力，用户显式列出最多6个 HTTPS 完整 URL，逐次审批、禁跳转、限制时长与结果大小，模型不能自选新 URL。拒绝显式 IP/localhost 等非域名，但 SDK HTTP 不限制实际 DNS 目的地址，因此不宣称网络隔离或通用自动搜索；用户仅选择可信的公共网页，不输入凭据或私密查询参数。与 MCP 搜索服务可组合但不自动扩大 URL 授权。新增本地策略/配置测试，真实网页和 Android ADB 待验证。仍不交付新版本。
+
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
 首个受限工具实验：用户单轮显式选择只读模式（OpenAI Chat Completions SSE、关闭思考/原生搜索），原生 relay 仅透传上游真实 SDK read schema，缓冲完整工具参数，强制唯一调用 read(file_path=chatdemo-runtime-info.txt)，用户单次批准后才转给 SDK；文件在本轮隔离临时 SDK 工作区创建，内容是实际 Node 版本、process.platform/arch。第二次模型 POST 必须含实际 SDK tool result 与对应 call ID，拒绝其他工具/路径/参数，不自动重发，最多2次请求；拒绝/超时/停止结束本轮。工具模式暂缓流式正文至每轮完整校验；不展示未经汇总的多轮 usage/费用；SDK 临时会话不复用普通会话镜像，后续正常聊天按历史匹配决定重建。原生 UI 显示真实批准和结果状态（暂不作为持久工具消息）；Linux fixture 新增真实 SDK read -> 文件结果 -> 第二次模型调用验收，未等同 Android native gate 或真实网关验证。非通用工具、非任意文件访问、非设备控制，PRoot 仍非安全沙箱。原签名、包名、vault、固定 runtime pin 不变。工具调用、用户审批、拒绝、超时及真机回归均须实测。
