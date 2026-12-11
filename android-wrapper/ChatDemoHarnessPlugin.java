@@ -31,6 +31,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile boolean running, cancelled;
   private volatile Process process;
   private volatile String result = "not-tested";
+  private volatile String providerStatus="not-tested", providerDetail="";
+  private volatile HarnessProviderProbe relay;
 
   private boolean bundled() {
     if (Build.VERSION.SDK_INT < 26 || !Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")) return false;
@@ -53,6 +55,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("totalBytes", total);
     out.put("result", result);
     out.put("detail", detail);
+    out.put("providerStatus",providerStatus);
+    out.put("providerDetail",providerDetail);
     try { out.put("availableBytes", new StatFs(getContext().getFilesDir().getAbsolutePath()).getAvailableBytes()); }
     catch (Exception ignored) {}
     return out;
@@ -65,11 +69,21 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     new Thread(this::runFixedCheck, "harness-runtime-check").start();
     call.resolve(snapshot());
   }
+  @PluginMethod public synchronized void checkProvider(PluginCall call) {
+    String id=call.getString("profileId",""), base=call.getString("baseUrl",""), mode=call.getString("mode",""), model=call.getString("model","");
+    if (!Boolean.TRUE.equals(call.getBoolean("confirmed",false))) {call.reject("CONFIRMATION_REQUIRED");return;}
+    if (!"smoke-passed".equals(phase) || !bundled()) {call.reject("LOCAL_SMOKE_REQUIRED");return;}
+    if (!id.matches("[A-Za-z0-9_-]{1,64}")||!CHECK_ACTIVE.compareAndSet(false,true)) {call.reject("CHECK_BUSY_OR_INVALID_PROFILE");return;}
+    running=true;cancelled=false;providerStatus="running";providerDetail="";phase="provider-probe";
+    new Thread(()->runProviderCheck(id,base,mode,model),"harness-provider-check").start();
+    call.resolve(snapshot());
+  }
   @PluginMethod public synchronized void cancelCheck(PluginCall call) {
     stop(); call.resolve(snapshot());
   }
   private void stop() {
     cancelled = true;
+    HarnessProviderProbe activeRelay=relay; if(activeRelay!=null)activeRelay.close();
     Process p = process;
     if (p != null) p.destroyForcibly();
   }
@@ -223,9 +237,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
   }
 
-  private void runFixedCheck() {
-    try {
-      Path root=install(); ensureActive(); phase="starting"; step("prepare-proot","");
+  private ProcessBuilder guestProcess(Path root,String script) throws Exception {
       File lib=new File(getContext().getApplicationInfo().nativeLibraryDir);
       File tmp=new File(getContext().getCacheDir(),"harness-proot");
       require(tmp.isDirectory() || tmp.mkdirs(),"temporary directory unavailable");
@@ -241,11 +253,60 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         "-w","/opt/chatdemo/harness","/usr/bin/env","-i","HOME=/tmp","TMPDIR=/tmp","USER=harness",
         "LANG=C.UTF-8","DSH_TELEMETRY_DISABLED=1",
         "PATH=/opt/chatdemo/harness/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
-        "/usr/local/bin/node","/opt/chatdemo/android-check/smoke.mjs","/opt/chatdemo/harness"));
+        "/usr/local/bin/node",script,"/opt/chatdemo/harness"));
       ProcessBuilder pb=new ProcessBuilder(args).redirectErrorStream(true);
       Map<String,String> env=pb.environment();
       env.clear(); env.put("PATH","/system/bin"); env.put("PROOT_TMP_DIR",tmp.getAbsolutePath());
       env.put("PROOT_LOADER",new File(lib,"libproot-loader.so").getAbsolutePath());
+      return pb;
+  }
+  private void runProviderCheck(String id,String base,String mode,String model) {
+    Thread relayThread=null;
+    try {
+      org.json.JSONObject profile=new ApiKeyVault(getContext()).activeProfile(id);
+      org.json.JSONObject provider=profile.getJSONObject("provider");
+      if(!base.equals(provider.getString("baseUrl"))||!mode.equals(provider.getString("mode"))||!model.equals(provider.getString("model")))throw new IOException("PROFILE_CHANGED");
+      Path root=install(); ensureActive();phase="provider-probe";
+      HarnessProviderProbe probe=new HarnessProviderProbe(profile);relay=probe;
+      relayThread=new Thread(probe::serve,"harness-native-https-relay");relayThread.setDaemon(true);relayThread.start();
+      ensureActive();
+      Process child=guestProcess(root,"/opt/chatdemo/android-check/real-probe.mjs").start();
+      process=child;if(cancelled)child.destroyForcibly();
+      try(OutputStream out=child.getOutputStream()){out.write(probe.config().toString().getBytes(StandardCharsets.UTF_8));}
+      final boolean[] passed={false};
+      Thread reader=new Thread(()->{
+        try(InputStream in=child.getInputStream()){
+          ByteArrayOutputStream line=new ByteArrayOutputStream();int n;
+          while((n=in.read())!=-1){
+            if(n=='\n'){
+              if(new String(line.toByteArray(),StandardCharsets.UTF_8).trim().equals("CHATDEMO_REAL_API_PASS"))passed[0]=true;
+              line.reset();
+            }else if(line.size()<8192)line.write(n);
+          }
+        }catch(IOException ignored){}
+      },"harness-provider-output");reader.setDaemon(true);reader.start();
+      if(!child.waitFor(180,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("PROBE_TIMEOUT");}
+      reader.join(5000);relayThread.join(5000);ensureActive();
+      providerDetail=probe.status();
+      if(child.exitValue()==0&&!reader.isAlive()&&passed[0]&&probe.succeeded())providerStatus="passed";
+      else providerStatus="failed";
+    }catch(Exception e){
+      providerStatus=cancelled?"cancelled":"failed";
+      String msg=e.getMessage();
+      providerDetail=msg!=null&&msg.matches("[A-Z_]{3,40}")?msg:e.getClass().getSimpleName();
+      HarnessProviderProbe active=relay;
+      if(active!=null&&!active.status().equals("waiting-for-sdk"))providerDetail=active.status()+" / "+providerDetail;
+    }finally{
+      HarnessProviderProbe active=relay;if(active!=null)active.close();relay=null;
+      Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
+      phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);
+    }
+  }
+
+  private void runFixedCheck() {
+    try {
+      Path root=install(); ensureActive(); phase="starting"; step("prepare-proot","");
+      ProcessBuilder pb=guestProcess(root,"/opt/chatdemo/android-check/smoke.mjs");
       ensureActive(); step("start-native-proot",""); Process child=pb.start(); process=child; if(cancelled) child.destroyForcibly();
       phase="sdk-smoke"; step("run-fixed-sdk-fixture","");
       final boolean[] markers=new boolean[2];
