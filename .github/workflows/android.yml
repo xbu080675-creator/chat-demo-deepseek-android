@@ -313,7 +313,7 @@ jobs:
           free -h
           for attempt in 1 2 3; do
             log="$RUNNER_TEMP/gradle-attempt-$attempt.log"
-            if ./gradlew --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' assembleRelease 2>&1 | tee "$log"; then
+            if ./gradlew --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' :app:testReleaseUnitTest assembleRelease 2>&1 | tee "$log"; then
               break
             fi
             if [[ "$attempt" == 3 ]] || ! grep -Eq 'Received status code 429|HTTP (status )?429' "$log"; then

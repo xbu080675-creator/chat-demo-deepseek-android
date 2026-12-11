@@ -13,9 +13,7 @@ import org.json.*;
 final class HarnessMcpRelay implements AutoCloseable {
   private final String url,bearer,path;
   private final ServerSocket server;
-  private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS)
-    .readTimeout(25,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS)
-    .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
+  private final OkHttpClient client;
   private volatile boolean closed;
   private volatile Call call;
   private volatile Socket active;
@@ -25,10 +23,13 @@ final class HarnessMcpRelay implements AutoCloseable {
   static void validateBearer(String value)throws IOException{
     if(value==null||!value.matches("[A-Za-z0-9._~+/=-]{8,4096}"))throw new IOException("MCP_BEARER_INVALID");
   }
-  HarnessMcpRelay(String url,String bearer)throws Exception{
+  HarnessMcpRelay(String url,String bearer)throws Exception{this(url,bearer,new OkHttpClient());}
+  // Package-private test seam; the app never accepts a client or custom trust configuration from the bridge.
+  HarnessMcpRelay(String url,String bearer,OkHttpClient transport)throws Exception{
     validateBearer(bearer);URI uri=new URI(url);
     if(url.length()>1024||!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null)throw new IOException("MCP_URL_INVALID");
     this.url=url;this.bearer=bearer;
+    client=transport.newBuilder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
     byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
     StringBuilder token=new StringBuilder();for(byte b:bytes)token.append(String.format(Locale.ROOT,"%02x",b&255));
     path="/mcp/"+token;server=new ServerSocket();server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),0),4);server.setSoTimeout(1000);

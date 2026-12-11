@@ -28,6 +28,7 @@ s += '\n\ndependencies { implementation "dev.rikka.shizuku:api:13.1.5"; implemen
 s += '\n\nrepositories { maven { url "https://jitpack.io"; content { includeGroup "com.github.MuntashirAkon"; includeGroup "com.github.MuntashirAkon.spake2-java" } } }\n'
 s += '\n\ndependencies { implementation "com.github.MuntashirAkon:libadb-android:3.1.1"; implementation "org.conscrypt:conscrypt-android:2.5.3"; implementation "org.bouncycastle:bcpkix-jdk15to18:1.81" }\n'
 s += '\n\nandroid { packagingOptions { resources { excludes += ["META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt"] } } }\n'
+s += '\n\ndependencies { testImplementation "junit:junit:4.13.2"; testImplementation "org.json:json:20240303"; testImplementation "com.squareup.okhttp3:mockwebserver:4.12.0"; testImplementation "com.squareup.okhttp3:okhttp-tls:4.12.0" }\n'
 gradle.write_text(s)
 manifest = root / 'app/src/main/AndroidManifest.xml'
 ns = 'http://schemas.android.com/apk/res/android'
@@ -177,3 +178,8 @@ public class ChatDemoBarsPlugin extends Plugin {
 
 for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProviderProbe.java', 'HarnessTaskJournal.java', 'HarnessToolPolicy.java', 'HarnessUsageAccumulator.java', 'DeviceReadService.java', 'HarnessMcpDiscovery.java', 'HarnessMcpRelay.java', 'LocalAdbService.java', 'ChatDemoAdbPlugin.java']:
     (java / filename).write_text((Path(__file__).parent / filename).read_text())
+
+# JVM test uses real TLS and JSON, not Android stub implementations or paid APIs.
+test_java = root / 'app/src/test/java/io/github/xbu080675/chatdemo'
+test_java.mkdir(parents=True, exist_ok=True)
+(test_java / 'HarnessMcpTransportTest.java').write_text((Path(__file__).parent / 'harness/HarnessMcpTransportTest.java').read_text())

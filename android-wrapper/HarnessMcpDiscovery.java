@@ -13,19 +13,19 @@ import org.json.*;
 final class HarnessMcpDiscovery {
   private static final int MAX_BODY=512*1024, MAX_TOOLS=128, MAX_PAGES=8;
   private static final MediaType JSON=MediaType.parse("application/json; charset=utf-8");
-  private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS)
-    .readTimeout(10,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS)
-    .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
+  private final OkHttpClient client;
   private final String url,bearer;
   private String session="",version="2025-06-18";
   private int nextId=1;
   private final long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
   HarnessMcpDiscovery(String url)throws Exception{this(url,"");}
-  HarnessMcpDiscovery(String url,String bearer)throws Exception{
+  HarnessMcpDiscovery(String url,String bearer)throws Exception{this(url,bearer,new OkHttpClient());}
+  HarnessMcpDiscovery(String url,String bearer,OkHttpClient transport)throws Exception{
     java.net.URI uri=new java.net.URI(url);
     if(url.length()>1024||!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null)throw new IOException("MCP_URL_INVALID");
     if(!bearer.isEmpty())HarnessMcpRelay.validateBearer(bearer);
     this.url=url;this.bearer=bearer;
+    client=transport.newBuilder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
   }
   private Request.Builder request(){
     Request.Builder b=new Request.Builder().url(url).header("Accept","application/json, text/event-stream");
@@ -47,13 +47,14 @@ final class HarnessMcpDiscovery {
     @Override public int read()throws IOException{int b=in.read();if(b!=-1)count(1);return b;}
     @Override public int read(byte[] b,int off,int len)throws IOException{int n=in.read(b,off,len);count(n);return n;}
   }
-  private static JSONObject match(String text,int id)throws Exception{
+  private JSONObject match(String text,int id)throws Exception{
     JSONObject message=new JSONObject(text);
     if(!"2.0".equals(message.optString("jsonrpc")))throw new IOException("MCP_PROTOCOL_INVALID");
     if(!message.has("id")||message.isNull("id"))return null;
     if(!(message.opt("id") instanceof Number)||((Number)message.get("id")).doubleValue()!=id)return null;
     if(message.has("error"))throw new IOException("MCP_RPC_ERROR");
     JSONObject result=message.optJSONObject("result");if(result==null)throw new IOException("MCP_PROTOCOL_INVALID");
+    if(!bearer.isEmpty()&&(text.contains(bearer)||HarnessMcpRelay.canonical(result).contains(bearer)))throw new IOException("MCP_CREDENTIAL_IN_RESPONSE");
     return result;
   }
   private JSONObject call(String method,JSONObject params)throws Exception{
@@ -63,7 +64,7 @@ final class HarnessMcpDiscovery {
       if(!response.isSuccessful())throw new IOException("MCP_HTTP_"+response.code());
       String sid=response.header("Mcp-Session-Id","");
       if(!sid.isEmpty()){
-        if(sid.length()>256||!sid.matches("[\\x21-\\x7e]+")||!session.isEmpty()&&!session.equals(sid))throw new IOException("MCP_SESSION_INVALID");
+        if(sid.length()>256||!bearer.isEmpty()&&sid.contains(bearer)||!sid.matches("[\\x21-\\x7e]+")||!session.isEmpty()&&!session.equals(sid))throw new IOException("MCP_SESSION_INVALID");
         session=sid;
       }
       ResponseBody rb=response.body();if(rb==null)throw new IOException("MCP_RESPONSE_MISSING");
@@ -124,7 +125,7 @@ final class HarnessMcpDiscovery {
       throw new IOException("MCP_TOOL_LIST_LIMIT");
     }finally{
       if(!session.isEmpty())try(Response ignored=execute(request().header("MCP-Protocol-Version",version).delete().build())){}catch(Exception ignored){}
-      client.dispatcher().cancelAll();client.connectionPool().evictAll();
+      client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();
     }
   }
 }
