@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,validateShellCommand,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
+import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,validateShellCommand,validateMcpBearer,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
 import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
 import { LocalAdbPanel } from './LocalAdbPanel.js'
 import styles from './ChatInput.module.css'
@@ -7,13 +7,14 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
   const [entries,setEntries]=useState<LibraryEntry[]>(()=>{try{return loadLibrary()}catch{return []}})
   const [error,setError]=useState('')
   const [url,setUrl]=useState(value.mcpUrl??'')
+  const [bearer,setBearer]=useState(value.mcpBearer??'')
   const [customShell,setCustomShell]=useState(value.shellCommand??'')
   const [tools,setTools]=useState(value.mcpTools?.join(', ')??'')
   const [discovery,setDiscovery]=useState<McpDiscovery|null>(null)
   const [discovering,setDiscovering]=useState(false)
   const discoveryEpoch=useRef(0)
-  const changeUrl=(next:string)=>{discoveryEpoch.current++;setUrl(next);setDiscovery(null);setDiscovering(false)}
-  const inspectMcp=async()=>{const epoch=++discoveryEpoch.current;setDiscovering(true);setDiscovery(null);setError('');try{const data=await discoverMcp(url);if(epoch===discoveryEpoch.current)setDiscovery(data)}catch{if(epoch===discoveryEpoch.current)setError(zh?'MCP 连接或工具发现失败，请检查服务地址和认证要求。':'MCP discovery failed; check the endpoint and authentication requirements.')}finally{if(epoch===discoveryEpoch.current)setDiscovering(false)}}
+  const changeUrl=(next:string)=>{discoveryEpoch.current++;setUrl(next);setBearer('');setDiscovery(null);setDiscovering(false);onChange({...value,mcpUrl:undefined,mcpTools:undefined,mcpBearer:undefined})}
+  const inspectMcp=async()=>{const epoch=++discoveryEpoch.current;setDiscovering(true);setDiscovery(null);setError('');try{const data=await discoverMcp(url,bearer);if(epoch===discoveryEpoch.current)setDiscovery(data)}catch{if(epoch===discoveryEpoch.current)setError(zh?'MCP 连接或工具发现失败，请检查服务地址和认证要求。':'MCP discovery failed; check the endpoint and authentication requirements.')}finally{if(epoch===discoveryEpoch.current)setDiscovering(false)}}
   const toggleMcpTool=(name:string)=>{const names=[...new Set(tools.split(/[\s,]+/).filter(Boolean))];const next=names.includes(name)?names.filter(n=>n!==name):[...names,name];if(next.length>12){setError(zh?'最多授权12项工具。':'Authorize up to 12 tools.');return}setTools(next.join(', '))}
   const [busy,setBusy]=useState(false)
   const [deviceBusy,setDeviceBusy]=useState(false)
@@ -59,16 +60,17 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
       {value.knowledgeText?<><pre className={styles.toolPreview}>{value.knowledgeText}</pre><button type="button" onClick={()=>onChange({...value,knowledgeText:undefined})}>{zh?'取消选用':'Deselect'}</button></>:null}
     </details>
     <details><summary>{zh?'MCP · HTTPS 服务':'MCP · HTTPS server'}</summary>
-      <small>{zh?'上游 MCP Manager 连接用户指定的 HTTPS 服务；可先测试连接并勾选实际发现的工具，也可手工填写原名。每次调用展示参数并单独审批。暂不支持认证、stdio 或自动安装。':'Upstream MCP Manager connects to your HTTPS server. Discover and select actual tools or specify their raw names. Each call requires approval. No authentication, stdio or automatic installation yet.'}</small>
+      <small>{zh?'上游 MCP Manager 连接用户指定的 HTTPS 服务；可先测试连接并勾选实际发现的工具，也可手工填写原名。每次调用展示参数并单独审批。支持临时 Bearer 认证（原生中继，不保存），暂不支持 OAuth、stdio 或自动安装。':'Upstream MCP Manager connects to your HTTPS server. Discover and select actual tools or specify their raw names. Each call requires approval. Per-turn Bearer authentication via the native relay; no OAuth, stdio or automatic installation yet.'}</small>
       <input aria-label="MCP URL" placeholder="https://example.com/mcp" value={url} onChange={e=>changeUrl(e.currentTarget.value)}/>
+      <input type="password" autoComplete="off" aria-label="MCP Bearer token" placeholder={zh?'Bearer Token（可选，不保存）':'Bearer token (optional, not saved)'} value={bearer} onChange={e=>{setBearer(e.currentTarget.value);discoveryEpoch.current++;setDiscovery(null);setDiscovering(false);onChange({...value,mcpUrl:undefined,mcpTools:undefined,mcpBearer:undefined})}}/>
       <button type="button" disabled={discovering} onClick={()=>void inspectMcp()}>{discovering?(zh?'正在连接并发现工具':'Discovering tools'):(zh?'测试连接 / 发现工具':'Test connection / discover tools')}</button>
       {discovery?<><small>{discovery.server} · {discovery.protocol} · {discovery.tools.length} {zh?'项可选工具':'available tools'}</small>{discovery.tools.map(tool=><label className={styles.extensionRow} key={tool.name}><input type="checkbox" checked={tools.split(/[\s,]+/).includes(tool.name)} onChange={()=>toggleMcpTool(tool.name)}/><span title={tool.description}>{tool.name} · {tool.description}</span></label>)}</>:null}
       <input aria-label={zh?'允许的 MCP 工具':'Allowed MCP tools'} placeholder="search, lookup" value={tools} onChange={e=>setTools(e.currentTarget.value)}/>
       <input aria-label={zh?"服务配置名称":"Preset name"} placeholder={zh?"配置名称":"Preset name"} value={presetName} onChange={e=>setPresetName(e.currentTarget.value)}/>
       <button type="button" onClick={savePreset}>{zh?"保存配置":"Save preset"}</button>
       {presets.map(p=><div className={styles.extensionRow} key={p.name}><span>{p.name}</span><button type="button" onClick={()=>{changeUrl(p.url);setTools(p.tools.join(", "));setPresetName(p.name)}}>{zh?"载入":"Load"}</button><button type="button" onClick={()=>{try{const next=presets.filter(x=>x.name!==p.name);saveMcpPresets(next);setPresets(next)}catch{setError(zh?"删除失败":"Delete failed")}}}>{zh?"删除":"Delete"}</button></div>)}
-      <button type="button" onClick={()=>{try{onChange({...value,...mcpConfig(url,tools)});setError('')}catch{setError(zh?'MCP 地址或工具名称无效':'Invalid MCP URL or tool names')}}}>{zh?'本轮连接':'Connect this turn'}</button>
-      {value.mcpUrl?<div className={styles.extensionRow}><span>{value.mcpUrl}</span><button type="button" onClick={()=>onChange({...value,mcpUrl:undefined,mcpTools:undefined})}>{zh?'取消连接':'Deselect'}</button></div>:null}
+      <button type="button" onClick={()=>{try{onChange({...value,...mcpConfig(url,tools),mcpBearer:bearer?validateMcpBearer(bearer):undefined});setError('')}catch{setError(zh?'MCP 地址或工具名称无效':'Invalid MCP URL or tool names')}}}>{zh?'本轮连接':'Connect this turn'}</button>
+      {value.mcpUrl?<div className={styles.extensionRow}><span>{value.mcpUrl}</span><button type="button" onClick={()=>onChange({...value,mcpUrl:undefined,mcpTools:undefined,mcpBearer:undefined})}>{zh?'取消连接':'Deselect'}</button></div>:null}
     </details>
     <details><summary>{zh?'网页读取 · 指定来源':'Web fetch · Selected sources'}</summary>
       <small>{zh?'每行一个你明确选择的 HTTPS 页面，最多6个。不自动搜索或跟随跳转；每次读取需审批，结果发送当前模型。请勿填写带私密查询参数的链接。':'Enter up to six exact HTTPS pages, one per line. No automatic search or redirects; every fetch requires approval and sends results to the model. Avoid private query parameters.'}</small>

@@ -1,6 +1,6 @@
 /** User-selected extension capabilities are snapshotted per turn, never granted by a model. */
 export type WorkspaceDocument={alias:string;title:string;text:string}
-export type HarnessExtensions={outputSeed?:string;webUrls?:string[];maxCalls?:4|8;documents?:WorkspaceDocument[];skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
+export type HarnessExtensions={outputSeed?:string;webUrls?:string[];maxCalls?:4|8;documents?:WorkspaceDocument[];skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[];mcpBearer?:string}
 export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'skill'|'document';skillName?:string}
 export const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`] as const
 const KEY='chatdemo.harness.library.v1'
@@ -104,11 +104,12 @@ export function validateMcpDiscovery(data:unknown):McpDiscovery{
   const tools=v.tools.map(t=>{if(!t||typeof t.name!=='string'||! /^[A-Za-z0-9_-]{1,40}$/.test(t.name)||seen.has(t.name)||typeof t.description!=='string'||t.description.length>400)throw Error('MCP_DISCOVERY_INVALID');seen.add(t.name);return {name:t.name,description:t.description}})
   return {server:v.server,protocol:v.protocol,tools}
 }
-export async function discoverMcp(url:string):Promise<McpDiscovery>{
+export function validateMcpBearer(value:string):string{if(value.length<8||value.length>4096||! /^[A-Za-z0-9._~+/=-]+$/.test(value))throw Error('MCP_BEARER_INVALID');return value}
+export async function discoverMcp(url:string,bearer=''):Promise<McpDiscovery>{
   const cfg=mcpConfig(url,'placeholder')
-  const native=(window as Window & {Capacitor?:{Plugins?:{ChatDemoHarness?:{discoverMcp?:(options:{url:string})=>Promise<unknown>}}}}).Capacitor?.Plugins?.ChatDemoHarness
+  const native=(window as Window & {Capacitor?:{Plugins?:{ChatDemoHarness?:{discoverMcp?:(options:{url:string;bearer?:string})=>Promise<unknown>}}}}).Capacitor?.Plugins?.ChatDemoHarness
   if(!native?.discoverMcp)throw Error('MCP_DISCOVERY_UNAVAILABLE')
-  return validateMcpDiscovery(await native.discoverMcp({url:cfg.mcpUrl!}))
+  return validateMcpDiscovery(await native.discoverMcp({url:cfg.mcpUrl!,...(bearer?{bearer:validateMcpBearer(bearer)}:{})}))
 }
 
 export type LocalAdbStatus='disconnected'|'paired'|'connected'

@@ -332,6 +332,9 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 ### 15.11 用户指定 Shell（未交付）
 - bba7fc0 的 Linux、ARM64、Android 三项 CI 全部成功。增加用户明确输入 Bash 命令（4 KiB），只能匹配该命令、一次审批、禁止额外参数及权限升级，自定义命令不允许与写入权限同轮启用。上游 read-only 沙箱不保证读取及网络隔离，不允许静默降级；模型自行生成任意命令仍未开放，真机待验证。
 
+### 15.12 临时原生 MCP Bearer 中继（未交付）
+- 上轮 3f09eda 三项 CI 全部通过。新增临时 Bearer 认证；固定 HTTPS 端点，原生发现及随机回环路径中继实际 SDK 调用，凭据不进入 guest 配置或预设。工具调用需一次性原生批准，工具原名与规范化 JSON 参数完全匹配，禁止重放、重定向、GET SSE 及任意 RPC 方法。认证 MCP 与 Shell 不可同轮。直接回显拦截不等于全面防泄漏；尚无 OAuth、stdio 或持续认证存储。真实认证服务、原生中继集成和设备端待验。
+
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
 首个受限工具实验：用户单轮显式选择只读模式（OpenAI Chat Completions SSE、关闭思考/原生搜索），原生 relay 仅透传上游真实 SDK read schema，缓冲完整工具参数，强制唯一调用 read(file_path=chatdemo-runtime-info.txt)，用户单次批准后才转给 SDK；文件在本轮隔离临时 SDK 工作区创建，内容是实际 Node 版本、process.platform/arch。第二次模型 POST 必须含实际 SDK tool result 与对应 call ID，拒绝其他工具/路径/参数，不自动重发，最多2次请求；拒绝/超时/停止结束本轮。工具模式暂缓流式正文至每轮完整校验；不展示未经汇总的多轮 usage/费用；SDK 临时会话不复用普通会话镜像，后续正常聊天按历史匹配决定重建。原生 UI 显示真实批准和结果状态（暂不作为持久工具消息）；Linux fixture 新增真实 SDK read -> 文件结果 -> 第二次模型调用验收，未等同 Android native gate 或真实网关验证。非通用工具、非任意文件访问、非设备控制，PRoot 仍非安全沙箱。原签名、包名、vault、固定 runtime pin 不变。工具调用、用户审批、拒绝、超时及真机回归均须实测。
