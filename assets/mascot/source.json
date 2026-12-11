@@ -1,0 +1,31 @@
+{
+  "repository": "PC2005-cloud/dsh-pet",
+  "commit": "403ace1c6c0ccede536a9212ac925288940c5839",
+  "license": "CC-BY-NC-SA-4.0",
+  "files": [
+    {
+      "path": "dsh-pet/assets/main-character.png",
+      "name": "idle.png",
+      "sha": "b522aaebfbe2ffe6e5ad584e207c07774af2fb54",
+      "size": 1175558
+    },
+    {
+      "path": "dsh-pet/assets/preview/gongzuozhuangtai-manglu-dianan.gif",
+      "name": "working.gif",
+      "sha": "16e18cd4d6458b3923b3abbbe4a13798512a09a2",
+      "size": 627629
+    },
+    {
+      "path": "dsh-pet/assets/preview/gongzuozhuangtai-queyue-qingzhu.gif",
+      "name": "done.gif",
+      "sha": "3b4f41e0e92971dc3b21e6ab35853c72b8b47fa8",
+      "size": 633926
+    },
+    {
+      "path": "dsh-pet/assets/preview/gongzuozhuangtai-chuitou-tanqi-maohan.gif",
+      "name": "error.gif",
+      "sha": "d1e725542f4d0b09bfafc16642290c6b48842970",
+      "size": 312719
+    }
+  ]
+}

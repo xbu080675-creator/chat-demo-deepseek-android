@@ -265,7 +265,11 @@ export const setChatEngine = (engine: 'direct' | 'harness') => {
   const next = androidPlatform() ? engine : 'direct'
   write(KEYS.chatEngine, next)
   useSettings.setState({chatEngine: next})
-  if(next==='harness'){setThinking(false);setSearch(false)}
+  if(next==='harness'){
+    const provider=useSettings.getState().provider
+    if(reasoningModeFor(provider)==='none')setThinking(false)
+    if(searchModeFor(provider)!=='openai-web')setSearch(false)
+  }
 }
 
 export const setThinking = (thinking: boolean) => {

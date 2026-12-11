@@ -69,7 +69,7 @@ export function HarnessSettings() {
         <option value="harness" disabled={plan.status!=='preview'||!hasKey||stage!=='smoke-passed'}>{zh?'Harness 文本模式（实验）':'Harness text mode (experimental)'}</option>
       </select>
     </label>
-    <small>{zh?'Harness 模式使用现有聊天正文和历史，单任务、SSE、纯文本；暂不支持工具、联网搜索、思考块、附件、续写或 JSON 兼容响应。开启后不会自动回退普通聊天。':'Harness mode uses existing text chat history; single task, SSE only. Tools, search, reasoning blocks, files, assistant prefill and JSON responses are not supported. No automatic direct-API fallback.'}</small>
+    <small>{zh?'Harness 模式使用现有聊天历史与 SSE；实验支持已配置模型推理、OpenAI 原生联网搜索、真实用量。多轮 Agent 检索、本地工具、附件、续写和 JSON 兼容模式暂未开放；不会自动回退普通聊天。':'Harness uses existing chat history and SSE. Experimental configured reasoning, OpenAI native web search and reported usage. Multi-step Agent search, local tools, files, prefill and JSON responses are not enabled. No automatic fallback.'}</small>
     <small>{zh ? '运行状态：' : 'Runtime: '}{stageLabel} · {zh ? '设备工具禁用' : 'Device tools disabled'}</small>
     <small>{zh ? '上游候选版本：0.2.3-alpha.4 · Node 24.22.3' : 'Pinned candidate: 0.2.3-alpha.4 · Node 24.22.3'}</small>
     <button type="button" disabled={checking} onClick={async () => {

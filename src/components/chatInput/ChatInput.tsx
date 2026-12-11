@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   IconGlobeLanguageOutline14,
   IconPaperclipOutline16,
@@ -7,7 +7,9 @@ import {
   IconStopFill16,
   IconThinkOutline14,
 } from '../base/icons.js'
-import { setSearch, setThinking, useSettings, reasoningModeFor, searchModeFor } from '../../services/settings.js'
+import { setSearch, setThinking, setChatEngine, usesSystemKeyVault, useSettings, reasoningModeFor, searchModeFor } from '../../services/settings.js'
+import { readHarnessPlatform, type HarnessPlatformInfo } from '../../services/harness/platform.js'
+import { Mascot } from '../mascot/Mascot.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { useOpticalStage } from '../../app/useOpticalStage.js'
 import { useEditState } from '../messages/editState.js'
@@ -56,10 +58,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
   const provider = useSettings((state) => state.provider)
-  const nativeTools = provider.mode === 'deepseek'
+  const engine=useSettings(s=>s.chatEngine)
+  const allStreaming=useChatStore(s=>Object.keys(s.streaming).length>0)
+  const [harness,setHarness]=useState<HarnessPlatformInfo|null>(null)
+  const android=usesSystemKeyVault()
+  useEffect(()=>{if(!android)return;let active=true;const poll=()=>void readHarnessPlatform().then(v=>{if(active)setHarness(v)}).catch(()=>{});poll();const timer=window.setInterval(poll,1500);return()=>{active=false;window.clearInterval(timer)}},[android])
+  const nativeTools = engine==='direct'&&provider.mode === 'deepseek'
   const zh = useSettings((state) => state.locale === 'zh-CN')
   const canThink = nativeTools || reasoningModeFor(provider) !== 'none'
-  const canSearch = nativeTools || searchModeFor(provider) !== 'none'
+  const canSearch = engine==='harness'?searchModeFor(provider)==='openai-web':nativeTools || searchModeFor(provider) !== 'none'
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
@@ -173,6 +180,17 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
         }
       }}
     >
+      {android?<div className="agent-engine-bar">
+        <button type="button" className="agent-engine-pill" disabled={allStreaming||importingHistory||Boolean(harness?.busy)}
+          aria-label={zh?'切换聊天引擎':'Switch chat engine'}
+          onClick={()=>{if(engine==='harness'){setChatEngine('direct');return}
+            if(!harness?.bundled||harness.runtimeState!=='smoke-passed'||provider.mode==='deepseek'||provider.deliveryMode==='buffered'){
+              showToast(zh?'请先完成 Harness 自测并选择兼容 SSE API':'Complete Harness check and select an SSE-compatible API');openSettings('data');return}
+            setChatEngine('harness')
+          }}>{engine==='harness'?'Harness ↔':zh?'普通聊天 ↔':'Direct ↔'}</button>
+        <span role="status">{engine==='harness'?(harness?.runtimeState==='chat-running'?(zh?'正在生成':'Generating'):(zh?'Agent 文本模式':'Agent text mode')):(zh?'直接 API':'Direct API')}</span>
+        {engine==='harness'&&harness?.runtimeState==='chat-running'?<Mascot state="working" compact/>:null}
+      </div>:null}
       <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
       <div className={styles.textareaWrapper}>
         <textarea
@@ -242,7 +260,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               aria-pressed={canSearch && search}
               onClick={() => {
                 if (!canSearch) {
-                  showToast(zh ? '请先配置该模型支持的联网搜索协议' : 'Configure a supported web search protocol first')
+                  showToast(engine==='harness'?(zh?'Harness 当前仅支持已配置的 OpenAI 原生联网搜索；多轮 Agent 检索尚未开放':'Harness currently supports configured OpenAI native web search; multi-step Agent search is not enabled'):(zh ? '请先配置该模型支持的联网搜索协议' : 'Configure a supported web search protocol first'))
                   openSettings('data')
                 } else setSearch(!search)
               }}

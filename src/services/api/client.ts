@@ -221,14 +221,16 @@ export async function* streamMessage(
   const provider = settings.provider
   if(settings.chatEngine==='harness'){
     const zh=settings.locale==='zh-CN'
-    const unsupported=()=>new ApiError('protocol',zh?'Harness 实验模式仅支持 SSE 纯文本对话，请关闭深度思考和联网搜索，勿使用附件、续写或兼容模式。':'Harness experimental mode supports SSE text only. Disable thinking/search; no attachments, prefill or buffered mode.')
-    if((provider.mode!=='openai'&&provider.mode!=='anthropic')||provider.deliveryMode==='buffered'||body.thinking.type==='enabled'||body.tools.some(t=>t.type==='deepseek_web_search')||hasFile(body)||body.messages.at(-1)?.role!=='user')throw unsupported()
+    const unsupported=()=>new ApiError('protocol',zh?'Harness 当前仅支持兼容 SSE 协议、已配置的模型推理和 OpenAI 原生搜索；请检查档案设置，不支持附件、续写或 JSON 兼容模式。':'Harness supports compatible SSE, configured reasoning and native OpenAI web search; no attachments, prefill or buffered mode.')
+    if((provider.mode!=='openai'&&provider.mode!=='anthropic')||provider.deliveryMode==='buffered'||hasFile(body)||body.messages.at(-1)?.role!=='user')throw unsupported()
+    const thinking=body.thinking.type==='enabled',search=body.tools.some(t=>t.type==='deepseek_web_search')
+    if(thinking&&reasoningModeFor(provider)==='none'||search&&searchModeFor(provider)!=='openai-web')throw unsupported()
     const messages=plainMessages(body)
     if(messages.at(-1)?.role!=='user')throw unsupported()
     const prompt=JSON.stringify({system:body.system,messages})
     if(new TextEncoder().encode(prompt).length>131072)throw new ApiError('protocol',zh?'Harness 文本上下文过长，请开启新会话。':'Harness text context is too long; start a new chat.')
     try {
-      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt},signal)
+      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt,thinking,search},signal,{usage: value=>provider.mode==='anthropic'?normalizeUsage(value):normalizeOpenAIUsage(value),citation:normalizeCitation})
     } catch(error) {
       if(signal.aborted)throw error
       throw new ApiError('stream',error instanceof Error?error.message:String(error))

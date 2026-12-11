@@ -128,6 +128,8 @@ export const applyEvent = (
           : block
       )
     }
+    case 'message_usage':
+      return { ...next, usage: event.usage }
     case 'message_delta':
       return {
         ...next,

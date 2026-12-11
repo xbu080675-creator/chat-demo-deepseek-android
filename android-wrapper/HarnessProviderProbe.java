@@ -16,6 +16,9 @@ final class HarnessProviderProbe implements AutoCloseable {
   private static final int MAX_BODY=2*1024*1024;
   private final ServerSocket server;
   private final int outputLimit;
+  private final boolean thinking, search;
+  private final String reasoningMode;
+  private final java.util.function.Consumer<JSONObject> eventObserver;
   private final java.util.function.Consumer<String> textObserver;
   private final String endpoint, model, key, token, protocol, route;
   private final OkHttpClient client=new OkHttpClient.Builder()
@@ -29,7 +32,12 @@ final class HarnessProviderProbe implements AutoCloseable {
     this(profile,128,null);
   }
   HarnessProviderProbe(JSONObject profile,int outputLimit,java.util.function.Consumer<String> observer) throws Exception {
+    this(profile,outputLimit,observer,false,false,null);
+  }
+  HarnessProviderProbe(JSONObject profile,int outputLimit,java.util.function.Consumer<String> observer,
+      boolean thinking,boolean search,java.util.function.Consumer<JSONObject> eventObserver) throws Exception {
     if(outputLimit<1||outputLimit>2048)throw new IOException("INVALID_LIMIT");
+    this.thinking=thinking;this.search=search;this.eventObserver=eventObserver;
     this.outputLimit=outputLimit;this.textObserver=observer;
     JSONObject provider=profile.getJSONObject("provider");
     String mode=provider.getString("mode"), base=provider.getString("baseUrl");
@@ -40,6 +48,9 @@ final class HarnessProviderProbe implements AutoCloseable {
     URI uri=new URI(base);
     if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null) throw new IOException("INVALID_ENDPOINT");
     boolean anthropic=mode.equals("anthropic");
+    reasoningMode=provider.optString("reasoningMode","none");
+    if(thinking&&(anthropic?!Set.of("budget","adaptive").contains(reasoningMode):!Set.of("effort","thinking").contains(reasoningMode)))throw new IOException("UNSUPPORTED_REASONING");
+    if(search&&(anthropic||!"openai-web".equals(provider.optString("searchMode"))))throw new IOException("UNSUPPORTED_SEARCH");
     protocol=anthropic?"anthropic-messages":"openai-completions";
     route=anthropic?"/anthropic/v1/messages":"/openai/v1/chat/completions";
     endpoint=base.replaceAll("/+$","")+(anthropic?"/messages":"/chat/completions");
@@ -94,6 +105,12 @@ final class HarnessProviderProbe implements AutoCloseable {
     for(String field:new String[]{"model","messages","system","stream","stream_options"}) if(body.has(field))textBody.put(field,body.get(field));
     if(body.has("max_completion_tokens")&&!anthropic)textBody.put("max_completion_tokens",outputLimit);
     else textBody.put("max_tokens",outputLimit);
+    if(thinking){
+      if(anthropic)textBody.put("thinking","budget".equals(reasoningMode)?new JSONObject().put("type","enabled").put("budget_tokens",1024):new JSONObject().put("type","adaptive"));
+      else if("effort".equals(reasoningMode))textBody.put("reasoning_effort","medium");
+      else textBody.put("thinking",new JSONObject().put("type","enabled"));
+    }
+    if(search)textBody.put("web_search_options",new JSONObject());
     body=textBody;
     Request.Builder builder=new Request.Builder().url(endpoint)
       .header("Accept","text/event-stream").post(RequestBody.create(body.toString(),MediaType.parse("application/json; charset=utf-8")));
@@ -113,7 +130,8 @@ final class HarnessProviderProbe implements AutoCloseable {
           if(event.startsWith("data:")){
             String value=event.substring(5).trim();
             if(!value.equals("[DONE]")&&!value.isEmpty()){
-              JSONObject obj=new JSONObject(value);verifyTextEvent(obj,anthropic);
+              JSONObject obj=new JSONObject(value);verifyTextEvent(obj,anthropic,thinking);
+              if(eventObserver!=null)eventObserver.accept(obj);
               if(textObserver!=null){
                 String delta="";
                 if(anthropic&&obj.optString("type").equals("content_block_delta"))delta=obj.getJSONObject("delta").optString("text","");
@@ -142,14 +160,14 @@ final class HarnessProviderProbe implements AutoCloseable {
     @Override public int read()throws IOException{int n=super.read();if(n>=0)add(1);return n;}
     @Override public int read(byte[] b,int off,int len)throws IOException{int n=super.read(b,off,len);add(n);return n;}
   }
-  private static void verifyTextEvent(JSONObject obj,boolean anthropic)throws Exception {
+  private static void verifyTextEvent(JSONObject obj,boolean anthropic,boolean thinking)throws Exception {
     if(anthropic){
       String type=obj.optString("type");
       if(type.equals("content_block_start")){
         JSONObject block=obj.getJSONObject("content_block");
-        if(!block.optString("type").equals("text"))throw new IOException("NON_TEXT_EVENT");
+        if(!block.optString("type").equals("text")&&!(thinking&&Set.of("thinking","redacted_thinking").contains(block.optString("type"))))throw new IOException("NON_TEXT_EVENT");
       }
-      if(type.equals("content_block_delta")&&!obj.getJSONObject("delta").optString("type").equals("text_delta"))throw new IOException("NON_TEXT_EVENT");
+      if(type.equals("content_block_delta")&&!obj.getJSONObject("delta").optString("type").equals("text_delta")&&!(thinking&&Set.of("thinking_delta","signature_delta").contains(obj.getJSONObject("delta").optString("type"))))throw new IOException("NON_TEXT_EVENT");
       if(type.equals("message_delta")&&obj.getJSONObject("delta").optString("stop_reason").equals("tool_use"))throw new IOException("NON_TEXT_EVENT");
       if(type.equals("message_start")){
         org.json.JSONArray blocks=obj.getJSONObject("message").optJSONArray("content");

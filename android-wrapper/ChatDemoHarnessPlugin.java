@@ -35,12 +35,65 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile HarnessProviderProbe relay;
   private final Object chatLock=new Object();
   private volatile String chatId="", chatState="idle", chatError="";
-  private final StringBuilder chatText=new StringBuilder();
+  private final StringBuilder chatText=new StringBuilder(),chatThinking=new StringBuilder();
+  private org.json.JSONObject chatUsage=new org.json.JSONObject();
+  private org.json.JSONArray chatCitations=new org.json.JSONArray();
+  private String chatFinish="";
+  private static String normalizedFinish(String value){
+    switch(value){
+      case "stop":case "end_turn":case "stop_sequence":return "end_turn";
+      case "length":case "max_tokens":return "max_tokens";
+      case "content_filter":case "refusal":return "refusal";
+      default:return "";
+    }
+  }
+  private void observeChatEvent(org.json.JSONObject event,boolean anthropic,boolean reasoning){
+    synchronized(chatLock){
+      try{
+        org.json.JSONObject usage=event.optJSONObject("usage");
+        String reason="",thought="";
+        if(anthropic){
+          String type=event.optString("type");
+          if(type.equals("message_start"))usage=event.getJSONObject("message").optJSONObject("usage");
+          if(type.equals("message_delta"))reason=event.getJSONObject("delta").optString("stop_reason","");
+          if(type.equals("content_block_delta")){
+            org.json.JSONObject delta=event.getJSONObject("delta");
+            if(reasoning&&"thinking_delta".equals(delta.optString("type")))thought=delta.optString("thinking","");
+          }
+        }else{
+          org.json.JSONArray choices=event.optJSONArray("choices");
+          if(choices!=null&&choices.length()>0){
+            org.json.JSONObject choice=choices.getJSONObject(0);
+            if(choice.optInt("index",0)==0){
+              reason=choice.optString("finish_reason","");
+              org.json.JSONObject delta=choice.optJSONObject("delta");
+              if(delta!=null){
+                Object value=delta.opt("reasoning_content");if(!(value instanceof String))value=delta.opt("reasoning");
+                if(reasoning&&value instanceof String)thought=(String)value;
+                org.json.JSONArray annotations=delta.optJSONArray("annotations");
+                if(annotations!=null)for(int i=0;i<annotations.length()&&chatCitations.length()<100;i++){
+                  org.json.JSONObject item=annotations.optJSONObject(i);
+                  if(item!=null&&item.toString().length()<8192)chatCitations.put(item);
+                }
+              }
+            }
+          }
+        }
+        if(usage!=null)for(Iterator<String> keys=usage.keys();keys.hasNext();){
+          String key=keys.next();
+          if(Set.of("input_tokens","output_tokens","cache_read_input_tokens","cache_creation_input_tokens","prompt_tokens","completion_tokens","total_tokens","prompt_cache_hit_tokens","prompt_cache_miss_tokens","prompt_tokens_details","completion_tokens_details").contains(key)&&!usage.isNull(key))chatUsage.put(key,usage.get(key));
+        }
+        String normalized=normalizedFinish(reason);if(!normalized.isEmpty())chatFinish=normalized;
+        if(chatThinking.length()+thought.length()>CHAT_LIMIT)throw new IllegalStateException("THINKING_LIMIT");
+        chatThinking.append(thought);
+      }catch(org.json.JSONException e){throw new IllegalStateException("INVALID_PROVIDER_EVENT");}
+    }
+  }
   private static final int CHAT_LIMIT=524288;
   private JSObject chatSnapshot(){
     synchronized(chatLock){
       JSObject out=new JSObject();out.put("id",chatId);out.put("state",chatState);
-      out.put("text",chatText.toString());out.put("error",chatError);return out;
+      out.put("text",chatText.toString());out.put("thinking",chatThinking.toString());out.put("usage",chatUsage);out.put("citations",chatCitations);out.put("finishReason",chatFinish);out.put("error",chatError);return out;
     }
   }
   @PluginMethod public synchronized void startChat(PluginCall call){
@@ -52,9 +105,16 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
     if(!"smoke-passed".equals(phase)||!bundled()){call.reject("LOCAL_SMOKE_REQUIRED");return;}
     if(!CHECK_ACTIVE.compareAndSet(false,true)){call.reject("HARNESS_BUSY");return;}
-    synchronized(chatLock){chatId=id;chatText.setLength(0);chatState="running";chatError="";}
+    boolean thinking=Boolean.TRUE.equals(call.getBoolean("thinking",false)),search=Boolean.TRUE.equals(call.getBoolean("search",false));
+    synchronized(chatLock){chatId=id;chatText.setLength(0);chatThinking.setLength(0);chatUsage=new org.json.JSONObject();chatCitations=new org.json.JSONArray();chatFinish="";chatState="running";chatError="";}
     running=true;cancelled=false;phase="chat-running";
-    new Thread(()->runChat(profileId,base,mode,model,prompt),"harness-chat").start();
+    if(!GenerationForegroundService.begin(getContext(),"harness:"+id,()->{
+      synchronized(ChatDemoHarnessPlugin.this){if(id.equals(chatId)&&"running".equals(chatState))stop();}
+    })){
+      synchronized(chatLock){chatState="error";chatError="BACKGROUND_START_FAILED";}
+      phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);call.reject("BACKGROUND_START_FAILED");return;
+    }
+    new Thread(()->runChat(id,profileId,base,mode,model,prompt,thinking,search),"harness-chat").start();
     call.resolve(chatSnapshot());
   }
   @PluginMethod public void pollChat(PluginCall call){
@@ -67,7 +127,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(chatId.equals(call.getString("requestId",""))&&"running".equals(chatState))stop();
     call.resolve();
   }
-  private void runChat(String profileId,String base,String mode,String model,String prompt){
+  private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search){
     Thread relayThread=null;
     String terminal="error";
     try{
@@ -83,7 +143,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           if(chatText.length()+delta.length()>CHAT_LIMIT)throw new IllegalStateException("OUTPUT_LIMIT");
           chatText.append(delta);
         }
-      });relay=probe;
+      },thinking,search,event->observeChatEvent(event,mode.equals("anthropic"),thinking));relay=probe;
       relayThread=new Thread(probe::serve,"harness-chat-relay");relayThread.setDaemon(true);relayThread.start();
       ensureActive();
       Process child=guestProcess(root,"/opt/chatdemo/android-check/real-probe.mjs").start();
@@ -129,6 +189,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       HarnessProviderProbe active=relay;if(active!=null)active.close();relay=null;
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
       cleanupBridge();phase="smoke-passed";running=false;
+      GenerationForegroundService.finish("harness:"+id);
       synchronized(chatLock){chatState=terminal;CHECK_ACTIVE.set(false);}
     }
   }

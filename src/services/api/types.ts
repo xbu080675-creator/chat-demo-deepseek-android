@@ -246,6 +246,7 @@ export type MessageStreamEvent =
       }
       usage?: MessageUsage
     }
+  | { type: 'message_usage'; usage: MessageUsage }
   | { type: 'message_stop' }
   | { type: 'ping' }
 

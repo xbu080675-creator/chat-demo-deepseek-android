@@ -125,6 +125,7 @@ jobs:
           pnpm type
           pnpm test
           pnpm build
+          python3 scripts/fetch-mascot.py dist/mascot
           test -f dist/index.html
           test -f dist/LICENSE
 
