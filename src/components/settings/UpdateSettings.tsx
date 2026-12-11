@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { NativeUpdateSettings } from './NativeUpdateSettings.js'
 import { useSettings } from '../../services/settings.js'
-import { checkForUpdate, APP_VERSION } from '../../services/updates.js'
+import { checkForUpdate, APP_VERSION, nativeUpdater } from '../../services/updates.js'
 import styles from './ProviderSettings.module.css'
 
 export const UpdateSettings = ({part='all'}:{part?:'all'|'about'|'background'}) => {
@@ -14,7 +15,7 @@ export const UpdateSettings = ({part='all'}:{part?:'all'|'about'|'background'}) 
   return (
     <section className={styles.section}>
       {part!=='background'?<><strong>{zh ? '关于与更新' : 'About and updates'} · v{APP_VERSION}</strong>
-      <button type="button" disabled={busy} onClick={async () => {
+      {nativeUpdater()?<NativeUpdateSettings zh={zh}/>:<><button type="button" disabled={busy} onClick={async () => {
         setBusy(true); setLink('')
         try {
           const update = await checkForUpdate()
@@ -24,7 +25,7 @@ export const UpdateSettings = ({part='all'}:{part?:'all'|'about'|'background'}) 
         finally { setBusy(false) }
       }}>{busy ? (zh ? '检查中…' : 'Checking…') : (zh ? '检查新版本' : 'Check for updates')}</button>
       {status ? <small>{status}</small> : null}
-      {link ? <a href={link} target="_blank" rel="noopener noreferrer">{zh ? '前往 GitHub 下载正式 APK' : 'Download signed APK from GitHub'}</a> : null}
+      {link ? <a href={link} target="_blank" rel="noopener noreferrer">{zh ? '前往 GitHub 下载正式 APK' : 'Download signed APK from GitHub'}</a> : null}</>}
       <button type="button" onClick={async () => {
         try {
           const native = (window as Window & { Capacitor?: { Plugins?: { ChatDemoChat?: { lastExit: () => Promise<{ reason?: number; timestamp?: number }> } } } }).Capacitor

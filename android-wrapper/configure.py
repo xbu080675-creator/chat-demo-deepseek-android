@@ -38,10 +38,15 @@ top = doc.getroot()
 a = '{'+ns+'}'
 if not any(x.get(a+'name') == 'android.permission.RECORD_AUDIO' for x in top.findall('uses-permission')):
     top.insert(0, ET.Element('uses-permission', {a+'name':'android.permission.RECORD_AUDIO'}))
-for permission in ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_DATA_SYNC', 'android.permission.WAKE_LOCK', 'android.permission.POST_NOTIFICATIONS']:
+for permission in ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_DATA_SYNC', 'android.permission.WAKE_LOCK', 'android.permission.POST_NOTIFICATIONS', 'android.permission.REQUEST_INSTALL_PACKAGES']:
     if not any(x.get(a+'name') == permission for x in top.findall('uses-permission')):
         top.insert(0, ET.Element('uses-permission', {a+'name':permission}))
 app = top.find('application')
+update_provider = ET.SubElement(app, 'provider', {a+'name':'.UpdateFileProvider', a+'authorities':'${applicationId}.updates', a+'exported':'false', a+'grantUriPermissions':'true'})
+ET.SubElement(update_provider, 'meta-data', {a+'name':'android.support.FILE_PROVIDER_PATHS', a+'resource':'@xml/update_paths'})
+update_xml = root / 'app/src/main/res/xml'
+update_xml.mkdir(parents=True, exist_ok=True)
+(update_xml / 'update_paths.xml').write_text('<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="verified_update" path="verified-updates/" /></paths>')
 ET.SubElement(app, 'provider', {
     a+'name':'rikka.shizuku.ShizukuProvider',
     a+'authorities':'${applicationId}.shizuku',
@@ -102,6 +107,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ChatDemoDevicePlugin.class);
     registerPlugin(ChatDemoAdbPlugin.class);
     registerPlugin(ChatDemoVaultPlugin.class);
+    registerPlugin(ChatDemoUpdatePlugin.class);
     super.onCreate(savedInstanceState);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     // Keep the entire WebView (including portals) inside the usable region. The
@@ -196,7 +202,7 @@ public class ChatDemoBarsPlugin extends Plugin {
 
 (java / 'RuntimeFiles.java').write_text((Path(__file__).parent / 'RuntimeFiles.java').read_text())
 
-for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProviderProbe.java', 'HarnessTaskJournal.java', 'HarnessToolPolicy.java', 'HarnessUsageAccumulator.java', 'DeviceReadService.java', 'HarnessMcpDiscovery.java', 'HarnessMcpRelay.java', 'HarnessOfflineRelayFixture.java', 'RuntimeStorage.java', 'LocalAdbService.java', 'ChatDemoAdbPlugin.java']:
+for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProviderProbe.java', 'HarnessTaskJournal.java', 'HarnessToolPolicy.java', 'HarnessUsageAccumulator.java', 'DeviceReadService.java', 'HarnessMcpDiscovery.java', 'HarnessMcpRelay.java', 'HarnessOfflineRelayFixture.java', 'RuntimeStorage.java', 'ChatDemoUpdatePlugin.java', 'UpdateFileProvider.java', 'LocalAdbService.java', 'ChatDemoAdbPlugin.java']:
     (java / filename).write_text((Path(__file__).parent / filename).read_text())
 
 # JVM test uses real TLS and JSON, not Android stub implementations or paid APIs.
