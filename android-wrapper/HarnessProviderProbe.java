@@ -121,7 +121,7 @@ final class HarnessProviderProbe implements AutoCloseable {
                   org.json.JSONArray choices=obj.optJSONArray("choices");
                   if(choices!=null&&choices.length()>0){
                     JSONObject choice=choices.getJSONObject(0),part=choice.optJSONObject("delta");
-                    if(part!=null&&choice.optInt("index",0)==0)delta=part.optString("content","");
+                    if(part!=null&&choice.optInt("index",0)==0&&part.opt("content") instanceof String)delta=(String)part.opt("content");
                   }
                 }
                 if(!delta.isEmpty())textObserver.accept(delta);
