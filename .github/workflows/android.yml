@@ -24,6 +24,9 @@ permissions:
 
 jobs:
   runtime:
+    permissions:
+      contents: read
+      actions: read
     if: github.ref == 'refs/heads/integration/harness-android'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -55,7 +58,7 @@ jobs:
         if: steps.guest-cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v4
         with:
-          artifact-ids: ${{ steps.pin.outputs.artifactId }}
+          name: full-arm64-guest
           path: ${{ runner.temp }}/harness-bundle
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
