@@ -88,6 +88,7 @@ def pack(source, dest):
         extra[name] = data
         total += len(data)
     add("opt/chatdemo/android-check/smoke.mjs", (HERE/"smoke.mjs").read_bytes())
+    add("opt/chatdemo/android-check/run-user-text.mjs", (HERE/"run-user-text.mjs").read_bytes())
     add("opt/chatdemo/android-check/upstream.json", (HERE/"upstream.json").read_bytes())
     add("opt/chatdemo/android-check/proc-stat", ("cpu 1 0 1 1 0 0 0 0 0 0\n"+"".join(f"cpu{i} 1 0 1 1 0 0 0 0 0 0\n" for i in range(8))).encode())
     add("opt/chatdemo/android-check/proc-loadavg", b"0.00 0.00 0.00 1/1 1\n")
