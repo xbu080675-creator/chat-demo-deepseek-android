@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "generation": "arm64-ubuntu24-dsh0.2.3-alpha.4-node24.22.3-r1",
+  "sourceCommit": "b3f8d2f5773cdaaf4001811f0bf71b1906598707",
+  "runId": 48704723610,
+  "artifactId": 16482399961,
+  "artifactName": "full-arm64-guest",
+  "manifest": "6ea01daa306b1aad94458e023520e6d360c2e6b1c6d6ee0135f89c6d696d05d9",
+  "engine": "0.2.3-alpha.4",
+  "node": "24.22.3"
+}
