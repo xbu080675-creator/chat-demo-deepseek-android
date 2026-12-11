@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Modal } from '../base/Modal.js'
+import styles from './ChatInput.module.css'
 import { readHarnessTasks, type HarnessTask, type HarnessTaskState } from '../../services/harness/tasks.js'
 const stateLabels:Record<HarnessTaskState,[string,string]>={
   running:['执行中','Running'],'waiting-approval':['等待批准','Awaiting approval'],done:['完成','Completed'],
@@ -32,13 +34,15 @@ export function HarnessTaskHistory({conversationId,zh}:{conversationId:string;zh
     return()=>{live=false;clearTimeout(timer)}
   },[conversationId,open])
   const lang=zh?0:1
-  return <details className="agent-tool-card" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>{zh?'本会话任务记录':'Conversation task history'}</summary>
-    {open?<div style={{maxHeight:'12rem',overflowY:'auto'}}>
-      {failed?<small role="status">{zh?'任务记录不可用；不影响已显示的聊天结果。':'Task history unavailable; existing chat results are unaffected.'}</small>:tasks.length===0?<small>{zh?'暂无已记录任务':'No recorded tasks'}</small>:tasks.slice().reverse().map(task=><details key={task.id}>
-        <summary>{stateLabels[task.state][lang]} · {new Date(task.createdAt).toLocaleTimeString()} · {task.mode==='read-tool'?(zh?'只读工具':'Read tool'):(zh?'文本':'Text')}</summary>
-        {task.events.map(event=><div key={event.seq}><small>{new Date(event.at).toLocaleTimeString()} · {eventLabels[event.kind]?.[lang]??event.kind}</small></div>)}
+  return <>
+    <button type="button" className={styles.taskHistoryTrigger} aria-label={zh?'打开本会话任务记录':'Open conversation task history'} onClick={()=>{setFailed(false);setOpen(true)}} title={zh?'任务记录':'Task history'}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    </button>
+    {open?<Modal title={zh?'本会话任务记录':'Conversation task history'} closable onClose={()=>setOpen(false)} mainClassName={styles.taskHistoryMain}>
+      {failed?<p role="status">{zh?'任务记录不可用；不影响已显示的聊天结果。':'Task history unavailable; existing chat results are unaffected.'}</p>:tasks.length===0?<p>{zh?'暂无已记录任务':'No recorded tasks'}</p>:tasks.slice().reverse().map(task=><details key={task.id} className={styles.taskHistoryRow}>
+        <summary><span>{stateLabels[task.state][lang]} · {task.mode==='read-tool'?(zh?'工具任务':'Tool task'):(zh?'文本':'Text')}</span><time>{new Date(task.createdAt).toLocaleTimeString()}</time></summary>
+        <div className={styles.taskHistoryEvents}>{task.events.map(event=><div key={event.seq}><small>{new Date(event.at).toLocaleTimeString()} · {eventLabels[event.kind]?.[lang]??event.kind}</small></div>)}</div>
       </details>)}
-    </div>:null}
-  </details>
+    </Modal>:null}
+  </>
 }

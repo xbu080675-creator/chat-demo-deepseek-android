@@ -21,6 +21,7 @@ export type HarnessPlatformInfo = {
   toolState?: string
   toolRequestId?: string
   toolApprovalId?: string
+  toolPath?: string
   testedProfile?: { id: string; baseUrl: string; mode: string; model: string }
 }
 
