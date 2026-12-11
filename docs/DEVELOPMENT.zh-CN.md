@@ -113,3 +113,6 @@ P2：MCP、Skills、插件、文档/图片适配、角色卡/世界书、记忆�
 
 ### v0.0.30 第二次 CI 失败与重试
 构建 48696905857 首次尝试：runtime job、原生 PRoot/loader、前端及 Gradle 配置解析均通过；Android job 在 AGP 8.7.2 的 Maven Central 依赖解析阶段遭遇 HTTP 429 Too Many Requests（Kotlin、HttpClient、Dagger 等），尚未完成 Java 编译与签名。2026-12-11 已触发同一 run 的 failed jobs 重试，不修改业务代码、依赖版本、签名或运行时范围。重试结果待 CI 验证。
+
+### v0.0.30 第三次 CI：大型资源打包内存修复
+构建 48696905857 attempt 2 已越过 Maven 限流，Java 编译、DEX 合并及原生库合并等阶段执行；最终 :app:compressReleaseAssets 报 Java heap space。full-arm64-guest artifact 约 515 MB（含 ZIP 和记录）。修复 19ea2e8d8d1af4456ce696806e203f46c571ae88：集成 APK 的 ZIP 资源设置 noCompress、Gradle 最大堆 4 GiB、最多 2 workers，加入 Gradle 依赖缓存与仅 429 时最多三次构建尝试。签名后验证 APK 内 rootfs.zip 为 STORED、大小和 SHA-256 与原始 ZIP 相同，且两项 ARM64 原生库存在。保留整个引擎、现有签名与版本 0.0.30；新 CI 和真机尚待验证。
