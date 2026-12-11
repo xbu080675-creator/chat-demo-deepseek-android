@@ -116,3 +116,6 @@ P2：MCP、Skills、插件、文档/图片适配、角色卡/世界书、记忆�
 
 ### v0.0.30 第三次 CI：大型资源打包内存修复
 构建 48696905857 attempt 2 已越过 Maven 限流，Java 编译、DEX 合并及原生库合并等阶段执行；最终 :app:compressReleaseAssets 报 Java heap space。full-arm64-guest artifact 约 515 MB（含 ZIP 和记录）。修复 19ea2e8d8d1af4456ce696806e203f46c571ae88：集成 APK 的 ZIP 资源设置 noCompress、Gradle 最大堆 4 GiB、最多 2 workers，加入 Gradle 依赖缓存与仅 429 时最多三次构建尝试。签名后验证 APK 内 rootfs.zip 为 STORED、大小和 SHA-256 与原始 ZIP 相同，且两项 ARM64 原生库存在。保留整个引擎、现有签名与版本 0.0.30；新 CI 和真机尚待验证。
+
+### v0.0.31 — 真机文件系统兼容修复
+v0.0.30 构建 48699459549 成功，签名 APK artifact 约 520 MB；Android 16 / ARM64 用户截图证实安装和桥接可用、Shizuku UID2000、运行时自测 AccessDeniedException。AOSP Android16 SELinux 策略禁止普通应用建立硬链接（https://android.googlesource.com/platform/system/sepolicy/+/android16-qpr2-release/private/app_neverallows.te），旧安装器调用 Files.createLink，是高度可信的故障候选，但旧错误未记录具体路径，不能确认唯一原因。v0.0.31 在原有完整包基础上将硬链接条目转换为独立普通文件，逐字节核验长度和 SHA-256、继承权限、计入空间与进度；保留符号链接、原子安装、取消、原始 APK 签名。新布局使用 v2- 内容标识，保留旧数据；失败诊断包含阶段、操作、受限的 guest 内部路径和错误类型，不暴露宿主路径或密钥。新增 host JVM 回归测试（复制、摘要、长度、拒绝覆盖、取消、拒绝符号链接）。不要求 root 或重新授权 Shizuku。构建和真机自测仍需验证；不表示已开放真实 Agent。
