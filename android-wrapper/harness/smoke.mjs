@@ -20,6 +20,7 @@ const root = await mkdtemp(join(tmpdir(),'chatdemo-dsh-smoke-'))
 const calls = []
 const receivedPrompts = []
 let readFixture=false,readFixtureCalls=0,extensionFixture=false,extensionFixtureCalls=0,mcpFixture=false,mcpFixtureCalls=0,mcpRemoteCalls=0;
+let researchFixture=false,researchRounds=0,researchRequests=0
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'A'.repeat(43)
@@ -33,6 +34,19 @@ const server = createServer(async (req,res) => {
       chunks.push(chunk)
     }
     const pathname = new URL(req.url, 'http://127.0.0.1').pathname
+    if(pathname==='/research/v1/messages'){
+      assert.ok(researchFixture)
+      assert.equal(req.headers.authorization,'Bearer '+key)
+      assert.equal(req.headers['x-api-key'],key)
+      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const query=['first mobile query','refined mobile query'][researchRequests]
+      assert.equal(body.model,'deepseek-v4-flash');assert.equal(body.max_tokens,1024)
+      assert.deepEqual(body.messages,[{role:'user',content:[{type:'text',text:'Perform a web search for the query: '+query}]}])
+      assert.deepEqual(body.tools,[{type:'web_search_20250305',name:'web_search',max_uses:2}])
+      assert.deepEqual(body.thinking,{type:'disabled'})
+      researchRequests++
+      res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({id:'msg_search',type:'message',role:'assistant',model:'deepseek-v4-flash',content:[{type:'web_search_tool_result',tool_use_id:'srvtool_'+researchRequests,content:[{type:'web_search_result',url:'https://example.com/mobile-source-'+researchRequests,title:'MOBILE_SOURCE_'+researchRequests,snippet:'MOBILE_SEARCH_RESULT_'+researchRequests}]}],stop_reason:'end_turn',usage:{input_tokens:8,output_tokens:10}}));return
+    }
     if(pathname==='/mcp-fixture'){
       if(req.method==='GET'||req.method==='DELETE'){res.writeHead(405).end();return}
       const msg=JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -61,6 +75,20 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'content-type':'text/event-stream'})
     const data = value => res.write('data: '+JSON.stringify(value)+'\n\n')
     const event = value => res.write('event: '+value.type+'\ndata: '+JSON.stringify(value)+'\n\n')
+    if(researchFixture&&openai){
+      const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_research',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
+      researchRounds++
+      if(researchRounds>1){
+        const previous=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='search_'+(researchRounds-1))
+        assert.ok(previous&&JSON.stringify(previous.content).includes('https://example.com/mobile-source-'+(researchRounds-1))&&JSON.stringify(previous.content).includes('MOBILE_SEARCH_RESULT_'+(researchRounds-1)))
+      }
+      if(researchRounds<=2){
+        assert.ok(body.tools.some(t=>t.function?.name==='web_search'))
+        const query=['first mobile query','refined mobile query'][researchRounds-1]
+        data(chunk({role:'assistant',tool_calls:[{index:0,id:'search_'+researchRounds,type:'function',function:{name:'web_search',arguments:JSON.stringify({queries:[query]})}}]}));data(chunk({},'tool_calls'))
+      }else{assert.equal(researchRounds,3);data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))}
+      res.write('data: [DONE]\n\n');res.end();return
+    }
     if(mcpFixture&&openai){
       const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_mcp',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
       mcpFixtureCalls++
@@ -267,7 +295,16 @@ try {
       assert.equal(result.finalResponse,marker);assert.equal(mcpFixtureCalls,2);assert.equal(mcpRemoteCalls,1)
       console.log('actual SDK MCP initialize -> tools/list -> tools/call -> model continuation PASS')
     }finally{await mcpHarness.close()}
-    mcpFixture=false
+    mcpFixture=false;researchFixture=true
+    const researchOutput=await new Promise((ok,fail)=>{
+      const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],{stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
+      let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),120000)
+      child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);code===0?ok(output):fail(Error('SDK research fixture failed: '+code+' '+output.slice(-500)))})
+      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,researchEnabled:true,prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Perform two searches, then answer.'}]})}))
+    })
+    assert.equal(researchRounds,3);assert.equal(researchRequests,2);assert.match(researchOutput,/CHATDEMO_REAL_API_PASS/)
+    console.log('actual SDK two web_search queries -> structured sources -> final response PASS')
+    researchFixture=false
     for (const transcript of receivedPrompts.slice(4,6)) {
       assert.ok(transcript.includes('中文上下文'))
       assert.ok(transcript.includes('fixture answer'))

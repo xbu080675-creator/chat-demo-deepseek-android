@@ -336,7 +336,7 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 - 上轮 3f09eda 三项 CI 全部通过。新增临时 Bearer 认证；固定 HTTPS 端点，原生发现及随机回环路径中继实际 SDK 调用，凭据不进入 guest 配置或预设。工具调用需一次性原生批准，工具原名与规范化 JSON 参数完全匹配，禁止重放、重定向、GET SSE 及任意 RPC 方法。认证 MCP 与 Shell 不可同轮。直接回显拦截不等于全面防泄漏；尚无 OAuth、stdio 或持续认证存储。真实认证服务、原生中继集成和设备端待验。
 
 ### 15.13 多轮原生搜索（未交付）
-- 使用固定上游 web-search-deepseek，原生中继固定 DeepSeek 官方 Anthropic Messages 地址；临时独立搜索凭据不进入 guest，SDK 只持回环 token。逐次批准实际查询词，最多3个查询、每个最多2次服务端搜索，原生重建固定请求、禁止重放、不重定向、不把搜索费用混入聊天 Token。保留实际 structured search blocks 及引用，原生拒绝直接凭据回显；搜索结果仍属不可信数据。仅明确选择的网页可 fetch，不自动扩大网页地址权限。禁止与 Shell 同轮，真实服务及 CI 待验，尚未交付。
+- 使用固定上游 web-search-deepseek，原生中继固定 DeepSeek 官方 Anthropic Messages 地址；临时独立搜索凭据不进入 guest，SDK 只持回环 token。逐次批准实际查询词，最多3个查询、每个最多2次服务端搜索，原生重建固定请求、禁止重放、不重定向、不把搜索费用混入聊天 Token。保留实际 structured search blocks 及引用，原生拒绝直接凭据回显；搜索结果仍属不可信数据。仅明确选择的网页可 fetch，不自动扩大网页地址权限。禁止与 Shell 同轮。增加真实 SDK 两轮 web_search 本地模拟服务测试，校验回环 token、官方请求形状、两轮来源及最终回复；不访问实际付费 API。真实原生 HTTPS 中继、服务及 CI 待验，尚未交付。
 
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
