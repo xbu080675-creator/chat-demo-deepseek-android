@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { readHarnessPlatform, startHarnessCheck, cancelHarnessCheck, startProviderCheck, type HarnessPlatformInfo } from '../../services/harness/platform.js'
+import { readHarnessPlatform, startHarnessCheck, cancelHarnessCheck, startProviderCheck, startAcceptanceCheck, type HarnessPlatformInfo } from '../../services/harness/platform.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { useSettings, setChatEngine } from '../../services/settings.js'
 import { harnessProviderPreview } from '../../services/harness/provider.js'
@@ -42,6 +42,7 @@ export function HarnessSettings() {
     starting: ['启动 PRoot 与 Node', 'Starting PRoot and Node'],
     'chat-running': ['Harness 正在生成', 'Harness generating'],
     'provider-probe': ['正在测试真实 API', 'Testing real API'],
+    'acceptance-check': ['运行完整离线验收', 'Running offline acceptance'],
     'sdk-smoke': ['运行真实 SDK 双协议自测', 'Running real SDK two-protocol smoke'],
     'smoke-passed': ['双协议自测通过', 'Both protocol checks passed'],
     error: ['运行时检查失败', 'Runtime check failed'],
@@ -100,6 +101,17 @@ export function HarnessSettings() {
           catch { setPlatformStatus(zh ? '无法开始运行时检查' : 'Unable to start runtime check') }
           finally { setChecking(false) }
         }}>{platform.installedRuntime ? (zh ? '重新执行本地自测（不重装）' : 'Rerun offline check (no reinstall)') : (zh ? '首次安装并启动 Harness' : 'Install and start Harness')}</button>}
+        {stage==='smoke-passed'&&!platform.busy?<button type="button" disabled={checking||streaming} onClick={async()=>{
+          setChecking(true);setPlatformStatus('')
+          try{const info=await startAcceptanceCheck();setPlatform(info);if(!info)setPlatformStatus(zh?'离线验收接口不可用':'Offline acceptance unavailable')}
+          catch{setPlatformStatus(zh?'无法启动离线验收':'Could not start offline acceptance')}
+          finally{setChecking(false)}
+        }}>{zh?'运行完整离线验收（不计费、不重装）':'Run full offline acceptance (no API charges or reinstall)'}</button>:null}
+        {platform.acceptanceStatus&&platform.acceptanceStatus!=='not-tested'?<>
+          <small role="status">{zh?'本次离线验收：':'Offline acceptance: '}{({running:zh?'进行中':'Running',passed:zh?'固定测试通过':'Fixed fixtures passed',failed:zh?'未通过':'Failed',cancelled:zh?'已取消':'Cancelled'} as Record<string,string>)[platform.acceptanceStatus]} · {platform.acceptancePassed?.length??0}/11</small>
+          {platform.acceptancePassed?.length?<small>{platform.acceptancePassed.map(item=>({openai:'OpenAI SSE',anthropic:'Anthropic SSE','openai-probe':'OpenAI probe','anthropic-probe':'Anthropic probe','openai-chat':'OpenAI chat','anthropic-chat':'Anthropic chat','file-edit':zh?'文件编辑':'File editing','documents-skills':zh?'多文档/Skills':'Documents/Skills','mcp-http':'MCP HTTP',research:zh?'联网研究模拟':'Research fixture','mcp-stdio':'MCP stdio'} as Record<string,string>)[item]??item).join(' · ')}</small>:null}
+          <small>{zh?'Shell 单独显示；离线模拟不等同于真实 API、外部 MCP 或设备权限验收。结果仅保留在本次 APP 进程内。':'Shell is reported separately. Offline fixtures are not live API, external MCP or device permission validation. Results are in-memory for this app process.'}</small>
+        </>:null}
         {platform.detail ? <small role="status" style={{overflowWrap: "anywhere", userSelect: "text"}}>{platform.detail}</small> : null}
         {stage === 'smoke-passed' && plan.status === 'preview' && hasKey && !platform.busy ? <button type="button" disabled={checking || streaming} onClick={async () => {
           if (!window.confirm(zh ? '向当前已保存的 API 发送一次固定问候测试（最多请求 128 个输出 Token，可能产生费用）。不发送聊天历史，不启用工具。继续？' : 'Send one fixed greeting probe to the saved API (up to 128 requested output tokens; may incur a charge). No chat history or tools. Continue?')) return

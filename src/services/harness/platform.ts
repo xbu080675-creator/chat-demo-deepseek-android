@@ -11,6 +11,8 @@ export type HarnessPlatformInfo = {
   totalBytes?: number
   result?: string
   shellCheck?: "not-tested"|"verified"|"unavailable"|"unsafe"
+  acceptanceStatus?: "not-tested"|"running"|"passed"|"failed"|"cancelled"
+  acceptancePassed?: string[]
   detail?: string
   providerStatus?: string
   providerDetail?: string
@@ -33,6 +35,7 @@ type NativeHarness = {
   answerReadTool?: (options:{requestId:string;approvalId:string;toolPath:string;allow:boolean}) => Promise<void>
   installAndCheck?: () => Promise<HarnessPlatformInfo>
   cancelCheck?: () => Promise<HarnessPlatformInfo>
+  checkAcceptance?: (options:{confirmed:boolean}) => Promise<HarnessPlatformInfo>
   checkProvider?: (options: {profileId: string; baseUrl: string; mode: string; model: string; confirmed: boolean}) => Promise<HarnessPlatformInfo>
 }
 function nativeHarness(): NativeHarness | undefined {
@@ -56,6 +59,10 @@ export async function startHarnessCheck(): Promise<HarnessPlatformInfo | null> {
 export async function cancelHarnessCheck(): Promise<HarnessPlatformInfo | null> {
   const native = nativeHarness()
   return native?.cancelCheck ? validate(await native.cancelCheck()) : null
+}
+
+export async function startAcceptanceCheck():Promise<HarnessPlatformInfo|null>{
+  const native=nativeHarness();return native?.checkAcceptance?validate(await native.checkAcceptance({confirmed:true})):null
 }
 
 export async function startProviderCheck(profile: {profileId: string; baseUrl: string; mode: string; model: string}): Promise<HarnessPlatformInfo | null> {

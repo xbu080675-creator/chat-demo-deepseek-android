@@ -37,6 +37,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile Process process;
   private volatile String result = "not-tested";
   private volatile String shellCheck="not-tested";
+  private volatile String acceptanceStatus="not-tested";
+  private volatile List<String> acceptancePassed=Collections.emptyList();
   private volatile String providerStatus="not-tested", providerDetail="";
   private volatile HarnessProviderProbe relay;
   private final Object chatLock=new Object();
@@ -518,7 +520,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("busy", running);
     out.put("completedBytes", done);
     out.put("totalBytes", total);
-    out.put("result", result);out.put("shellCheck",shellCheck);
+    out.put("result", result);out.put("shellCheck",shellCheck);out.put("acceptanceStatus",acceptanceStatus);JSArray acceptance=new JSArray();for(String item:acceptancePassed)acceptance.put(item);out.put("acceptancePassed",acceptance);
     out.put("detail", detail);
     out.put("providerStatus",providerStatus);
     out.put("providerDetail",providerDetail);
@@ -533,9 +535,17 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   @PluginMethod public synchronized void installAndCheck(PluginCall call) {
     if (!bundled()) { call.reject("ARM64 runtime unavailable (Android 8+ required)"); return; }
     if (!CHECK_ACTIVE.compareAndSet(false,true)) { call.reject("Runtime operation already active"); return; }
-    running = true; cancelled = false; done = 0; total = 0; phase = "verifying"; detail = ""; operation = "open-bundle"; guestPath = ""; result = "not-tested";
+    acceptanceStatus="not-tested";acceptancePassed=Collections.emptyList();running = true; cancelled = false; done = 0; total = 0; phase = "verifying"; detail = ""; operation = "open-bundle"; guestPath = ""; result = "not-tested";
     new Thread(()->runFixedCheck(false), "harness-runtime-check").start();
     call.resolve(snapshot());
+  }
+  @PluginMethod public synchronized void checkAcceptance(PluginCall call) {
+    if(!Boolean.TRUE.equals(call.getBoolean("confirmed",false))||!"smoke-passed".equals(phase)||!bundled()){
+      call.reject("LOCAL_SMOKE_REQUIRED");return;
+    }
+    if(!CHECK_ACTIVE.compareAndSet(false,true)){call.reject("CHECK_BUSY");return;}
+    running=true;cancelled=false;acceptanceStatus="running";acceptancePassed=Collections.emptyList();phase="acceptance-check";
+    new Thread(this::runAcceptanceCheck,"harness-acceptance-check").start();call.resolve(snapshot());
   }
   @PluginMethod public synchronized void checkProvider(PluginCall call) {
     String id=call.getString("profileId",""), base=call.getString("baseUrl",""), mode=call.getString("mode",""), model=call.getString("model","");
@@ -793,6 +803,52 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
   }
 
+  private void runAcceptanceCheck(){
+    // Fixed, disposable loopback fixtures; never read profiles or user conversations.
+    Map<String,String> expected=new LinkedHashMap<>();
+    expected.put("openai","openai-completions: real upstream SDK / Agent / local SSE round trip PASS");
+    expected.put("anthropic","anthropic-messages: real upstream SDK / Agent / local SSE round trip PASS");
+    expected.put("openai-probe","openai-completions: isolated one-shot probe fixture PASS");
+    expected.put("anthropic-probe","anthropic-messages: isolated one-shot probe fixture PASS");
+    expected.put("openai-chat","openai-completions: real SDK chat input / final result PASS");
+    expected.put("anthropic-chat","anthropic-messages: real SDK chat input / final result PASS");
+    expected.put("file-edit","actual SDK read/write/edit tools -> two inputs -> verified edited file -> fifth model round PASS");
+    expected.put("documents-skills","actual SDK skill -> knowledge -> glob -> grep -> paginated read PASS");
+    expected.put("mcp-http","actual SDK MCP initialize -> tools/list -> tools/call -> model continuation PASS");
+    expected.put("research","actual SDK two web_search queries -> structured sources -> final response PASS");
+    expected.put("mcp-stdio","actual SDK stdio MCP subprocess -> tools/list -> number_stats -> final response PASS");
+    final String[] testedShell={""};
+    Path root=null;String id="";
+    try{
+      id=pinnedIdentity();root=existingRoot(id);ensureActive();
+      if(root==null||!hasReceipt(root,id))throw new IOException("ACCEPTANCE_RECEIPT_REQUIRED");
+      ProcessBuilder pb=guestProcess(root,"/opt/chatdemo/android-check/smoke.mjs");pb.command().add("--verify-probe");
+      ensureActive();Process child=pb.start();process=child;if(cancelled)child.destroyForcibly();
+      Thread reader=new Thread(()->{
+        LinkedHashSet<String> passed=new LinkedHashSet<>();
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(child.getInputStream(),StandardCharsets.UTF_8))){
+          // The fixed signed fixture logs bounded markers; do not expose any raw output.
+          String line;while((line=in.readLine())!=null){
+            if(line.length()>8192)continue;
+            for(Map.Entry<String,String> item:expected.entrySet())if(item.getValue().equals(line)){passed.add(item.getKey());acceptancePassed=Collections.unmodifiableList(new ArrayList<>(passed));}
+            if(line.matches("CHATDEMO_SHELL_CHECK (verified|unavailable|unsafe)"))testedShell[0]=line.substring("CHATDEMO_SHELL_CHECK ".length());
+          }
+        }catch(IOException ignored){}
+      },"harness-acceptance-output");reader.setDaemon(true);reader.start();
+      if(!child.waitFor(900,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("ACCEPTANCE_TIMEOUT");}
+      reader.join(5000);ensureActive();
+      if(!testedShell[0].isEmpty()){shellCheck=testedShell[0];saveReceipt(root,id);}
+      if(reader.isAlive()||child.exitValue()!=0||acceptancePassed.size()!=expected.size()||testedShell[0].isEmpty())throw new IOException("ACCEPTANCE_INCOMPLETE");
+      acceptanceStatus="passed";
+    }catch(Exception e){
+      // A failed optional regression does not erase a valid base installation.
+      acceptanceStatus=cancelled?"cancelled":"failed";
+      if("unsafe".equals(testedShell[0])){shellCheck="unsafe";try{if(root!=null)saveReceipt(root,id);}catch(Exception ignored){try{if(root!=null)clearReceipt(root);}catch(Exception ignoredAgain){}}}
+    }finally{
+      Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;cleanupBridge();
+      phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);
+    }
+  }
   private void runFixedCheck(boolean restore) {
     try {
       String id=pinnedIdentity();

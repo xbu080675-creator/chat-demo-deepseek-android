@@ -372,9 +372,9 @@ try {
   try{await readFile(shellSentinel);sentinelExists=true}catch(e){if(e?.code!=='ENOENT')throw e}
   if(sentinelExists||shellResult.includes('MOBILE_SHELL_WRITE_ALLOWED')){
     shellCheck='unsafe'
-    if(process.argv.includes('--verify-probe'))throw Error('read-only shell wrote the isolated fixture sentinel')
   }
   console.log('CHATDEMO_SHELL_CHECK '+shellCheck)
+  if(shellCheck==='unsafe'&&process.argv.includes('--verify-probe'))throw Error('read-only shell wrote the isolated fixture sentinel')
 } finally {
   await new Promise(ok=>{server.close(ok);server.closeAllConnections()})
   await rm(root,{recursive:true,force:true})
