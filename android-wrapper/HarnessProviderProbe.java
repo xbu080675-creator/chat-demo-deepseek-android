@@ -28,7 +28,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     String mode=provider.getString("mode"), base=provider.getString("baseUrl");
     if(!mode.equals("openai")&&!mode.equals("anthropic")) throw new IOException("UNSUPPORTED_PROTOCOL");
     model=provider.getString("model");
-    key=profile.optString("apiKey","");
+    key=profile.isNull("apiKey")?"":profile.optString("apiKey","");
     if(model.isEmpty()||model.length()>256||key.isEmpty()||!key.matches("[!-~]+")) throw new IOException("INVALID_PROFILE");
     URI uri=new URI(base);
     if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null) throw new IOException("INVALID_ENDPOINT");
@@ -82,10 +82,12 @@ final class HarnessProviderProbe implements AutoCloseable {
     byte[] data=new byte[length];new DataInputStream(in).readFully(data);
     JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
     if(!model.equals(body.optString("model"))||!body.optBoolean("stream",false))throw new IOException("BAD_SDK_REQUEST");
-    // No tools, functions, or server-side connectors in this probe.
-    for(String field:new String[]{"tools","tool_choice","parallel_tool_calls","functions","function_call","mcp_servers","thinking","reasoning","reasoning_effort"})body.remove(field);
-    if(body.has("max_completion_tokens")){body.put("max_completion_tokens",128);body.remove("max_tokens");}
-    else body.put("max_tokens",128);
+    // Forward only the text-generation fields, never tool or connector declarations.
+    JSONObject textBody=new JSONObject();
+    for(String field:new String[]{"model","messages","system","stream","stream_options"}) if(body.has(field))textBody.put(field,body.get(field));
+    if(body.has("max_completion_tokens")&&!anthropic)textBody.put("max_completion_tokens",128);
+    else textBody.put("max_tokens",128);
+    body=textBody;
     Request.Builder builder=new Request.Builder().url(endpoint)
       .header("Accept","text/event-stream").post(RequestBody.create(body.toString(),MediaType.parse("application/json; charset=utf-8")));
     if(anthropic)builder.header("x-api-key",key).header("anthropic-version","2023-06-01");
@@ -97,13 +99,49 @@ final class HarnessProviderProbe implements AutoCloseable {
       String type=response.header("Content-Type","");
       if(!type.toLowerCase(Locale.ROOT).contains("text/event-stream")){status="NON_SSE_RESPONSE";respond(out,400,"application/json");out.write("{}".getBytes(StandardCharsets.UTF_8));out.flush();return;}
       respond(out,200,"text/event-stream; charset=utf-8");
-      try(InputStream stream=responseBody.byteStream()){
-        byte[] buf=new byte[8192];int n,count=0;
-        while((n=stream.read(buf))!=-1){count+=n;if(count>MAX_BODY)throw new IOException("RESPONSE_TOO_LARGE");out.write(buf,0,n);out.flush();}
+      // Parse each SSE data line before forwarding it. Never feed a model tool call to the SDK.
+      try(BufferedReader stream=new BufferedReader(new InputStreamReader(new BoundedInput(responseBody.byteStream()),StandardCharsets.UTF_8))){
+        String event;
+        while((event=stream.readLine())!=null){
+          if(event.startsWith("data:")){
+            String value=event.substring(5).trim();
+            if(!value.equals("[DONE]")&&!value.isEmpty())verifyTextEvent(new JSONObject(value),anthropic);
+          }
+          out.write((event+"\n").getBytes(StandardCharsets.UTF_8));out.flush();
+        }
       }
       status="response-delivered";
     } catch(Exception e){if(!status.startsWith("HTTP_"))status=closed?"cancelled":"UPSTREAM_IO";throw e;}
     finally{call=null;}
+  }
+  private static final class BoundedInput extends FilterInputStream {
+    private long count;
+    BoundedInput(InputStream input){super(input);}
+    private void add(int n)throws IOException{if(n>0&&(count+=n)>MAX_BODY)throw new IOException("RESPONSE_TOO_LARGE");}
+    @Override public int read()throws IOException{int n=super.read();if(n>=0)add(1);return n;}
+    @Override public int read(byte[] b,int off,int len)throws IOException{int n=super.read(b,off,len);add(n);return n;}
+  }
+  private static void verifyTextEvent(JSONObject obj,boolean anthropic)throws Exception {
+    if(anthropic){
+      String type=obj.optString("type");
+      if(type.equals("content_block_start")){
+        JSONObject block=obj.getJSONObject("content_block");
+        if(!block.optString("type").equals("text"))throw new IOException("NON_TEXT_EVENT");
+      }
+      if(type.equals("content_block_delta")&&!obj.getJSONObject("delta").optString("type").equals("text_delta"))throw new IOException("NON_TEXT_EVENT");
+      if(type.equals("message_delta")&&obj.getJSONObject("delta").optString("stop_reason").equals("tool_use"))throw new IOException("NON_TEXT_EVENT");
+      if(type.equals("message_start")){
+        org.json.JSONArray blocks=obj.getJSONObject("message").optJSONArray("content");
+        if(blocks!=null&&blocks.length()>0)throw new IOException("NON_TEXT_EVENT");
+      }
+    } else {
+      org.json.JSONArray choices=obj.optJSONArray("choices");
+      if(choices!=null)for(int i=0;i<choices.length();i++){
+        JSONObject choice=choices.getJSONObject(i),delta=choice.optJSONObject("delta");
+        if(choice.has("message")||"tool_calls".equals(choice.optString("finish_reason"))||"function_call".equals(choice.optString("finish_reason")))throw new IOException("NON_TEXT_EVENT");
+        if(delta!=null&&(delta.has("tool_calls")||delta.has("function_call")))throw new IOException("NON_TEXT_EVENT");
+      }
+    }
   }
   void serve(){
     long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(150);
