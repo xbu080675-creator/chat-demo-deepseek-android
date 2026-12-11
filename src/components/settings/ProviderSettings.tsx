@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DEFAULT_PROVIDER, normalizeProvider, saveApiProfile, activateApiProfile, deleteActiveApiProfile, useSettings, reasoningModeFor, searchModeFor, type ProviderMode, type ReasoningMode, type SearchMode } from '../../services/settings.js'
+import { DEFAULT_PROVIDER, normalizeProvider, saveApiProfile, activateApiProfile, deleteActiveApiProfile, useSettings, usesSystemKeyVault, reasoningModeFor, searchModeFor, type ProviderMode, type ReasoningMode, type SearchMode } from '../../services/settings.js'
 import { canonicalModelBase, discoverModels, modelDiscoveryError, normalizeApiKey } from '../../services/api/modelDiscovery.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { useUploads } from '../../services/attachments.js'
@@ -18,29 +18,36 @@ export const ProviderSettings = () => {
   const [adding, setAdding] = useState(false)
   const [loadingModels, setLoadingModels] = useState(false)
   const [profileError, setProfileError] = useState('')
-  const disabled = streaming || uploading || loadingModels
+  const [savingProfile, setSavingProfile] = useState(false)
+  const disabled = streaming || uploading || loadingModels || savingProfile
   return <section className={styles.section}>
     <strong>{zh ? '已保存的 API 档案' : 'Saved API profiles'}</strong>
     <label>{zh ? '当前 API' : 'Current API'}
-      <select disabled={disabled} value={adding ? '' : active} onChange={e => {
-        if (e.target.value === '') { setAdding(true); return }
-        try { stopReadAloud(); activateApiProfile(e.target.value); setAdding(false); setProfileError('') }
+      <select disabled={disabled} value={adding ? '' : active} onChange={async e => {
+        const selected = e.target.value
+        if (selected === '') { setAdding(true); return }
+        setSavingProfile(true)
+        try { stopReadAloud(); await activateApiProfile(selected); setAdding(false); setProfileError('') }
         catch (error) { setProfileError(error instanceof Error ? error.message : String(error)) }
+        finally { setSavingProfile(false) }
       }}>
         {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.provider.model}</option>)}
         <option value="">{zh ? '+ 新建 API 档案' : '+ New API profile'}</option>
       </select>
     </label>
-    <small>{zh ? '切换档案会同时切换地址、密钥、模型和价格。生成或上传期间不可切换。密钥仍仅存储在本机应用数据中，未增加加密保险库。' : 'Switches endpoint, key, model and prices together. Switching is disabled during generation or uploads. Keys remain in local app storage; no new encrypted vault.'}</small>
-    {!adding ? <button type="button" disabled={disabled} onClick={() => {
+    <small>{zh ? '切换档案会同时切换地址、密钥、模型和价格。生成或上传期间不可切换。' : 'Switches endpoint, key, model and prices together. Switching is disabled during generation or uploads.'}</small>
+    <small>{usesSystemKeyVault() ? (zh ? '系统密钥库：Android Keystore · AES-256-GCM 加密保存。应用卸载或系统密钥丢失后需要重新录入。' : 'System vault: Android Keystore · AES-256-GCM at rest. Re-enter keys after uninstall or key loss.') : (zh ? '浏览器版本不提供 Android 系统密钥库。' : 'Android system vault is unavailable in browsers.')}</small>
+    {!adding ? <button type="button" disabled={disabled} onClick={async () => {
       if (window.confirm(zh ? '删除当前 API 档案及保存的密钥？历史聊天不会删除。' : 'Delete this API profile and its saved key? Chat history will remain.')) {
-        try { stopReadAloud(); deleteActiveApiProfile(); setProfileError('') }
+        setSavingProfile(true)
+        try { stopReadAloud(); await deleteActiveApiProfile(); setProfileError('') }
         catch (error) { setProfileError(error instanceof Error ? error.message : String(error)) }
+        finally { setSavingProfile(false) }
       }
     }}>{zh ? '删除当前 API 档案' : 'Delete current API profile'}</button> : <button type="button" disabled={disabled} onClick={() => setAdding(false)}>{zh ? '取消新建' : 'Cancel new profile'}</button>}
     {profileError ? <small role="alert">{profileError}</small> : null}
     {!adding ? <QuotaCheck key={active} disabled={disabled} zh={zh} /> : null}
-    <ProviderEditor key={active + ':' + adding} adding={adding} onBusy={setLoadingModels} onSaved={() => setAdding(false)} />
+    <ProviderEditor key={active + ':' + adding} adding={adding} profileBusy={savingProfile} onBusy={setLoadingModels} onSaved={() => setAdding(false)} />
   </section>
 }
 
@@ -80,7 +87,7 @@ const parsePrice = (d: PriceDraft): TokenPricing | undefined => {
   return p
 }
 
-const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: (value: boolean) => void; onSaved: () => void }) => {
+const ProviderEditor = ({ adding, profileBusy, onBusy, onSaved }: { adding: boolean; profileBusy: boolean; onBusy: (value: boolean) => void; onSaved: () => void }) => {
   const current = useSettings((state) => state.provider)
   const savedKey = useSettings((state) => state.apiKey)
   const cachedIds = useSettings((state) => state.modelIds)
@@ -105,7 +112,7 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(!adding && cachedIds.length > 0)
   const sameEndpoint = !adding && mode === current.mode && base.trim().replace(/\/+$/, '') === current.baseUrl
-  const disabled = busy || streaming || uploading
+  const disabled = busy || streaming || uploading || profileBusy
   const filtered = useMemo(() => ids.filter(id => id.toLowerCase().includes(query.toLowerCase())), [ids, query])
 
   const [draftPrices, setDraftPrices] = useState<Record<string, PriceDraft>>(() => adding ? {} :
@@ -133,7 +140,7 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
     } finally { setBusy(false); onBusy(false) }
   }
 
-  const save = () => {
+  const save = async () => {
     if (disabled) return
     try {
       const prices = Object.fromEntries(Object.entries(draftPrices).flatMap(([id, draft]) => {
@@ -146,11 +153,13 @@ const ProviderEditor = ({ adding, onBusy, onSaved }: { adding: boolean; onBusy: 
       // A manual ID remains usable for endpoints that do not expose /models.
       if (!loaded && !window.confirm(zh ? '尚未成功获取模型列表。确认手动保存此 API 和模型？' : 'The model list has not been loaded. Save this API and model manually?')) return
       stopReadAloud()
-      saveApiProfile(name, next, apiKey, loaded ? ids : [], adding)
+      setBusy(true); onBusy(true)
+      await saveApiProfile(name, next, apiKey, loaded ? ids : [], adding)
       onSaved()
       setBase(next.baseUrl); setModel(next.model); setKey('')
       setStatus(zh ? 'API 和模型已保存' : 'API and model saved')
     } catch (error) { setStatus(error instanceof Error ? error.message : modelDiscoveryError(error, zh)) }
+    finally { setBusy(false); onBusy(false) }
   }
 
   return (
