@@ -1,3 +1,4 @@
+import { streamHarnessChat } from '../harness/chat.js'
 import { safeRequestId } from '../billingAdapter.js'
 import { useSettings, reasoningModeFor, searchModeFor } from '../settings.js'
 import { nativeChatRequest, type NativeFailure } from './nativeChat.js'
@@ -216,7 +217,24 @@ export async function* streamMessage(
   body: CreateMessageRequest,
   signal: AbortSignal
 ): AsyncGenerator<MessageStreamEvent> {
-  const provider = useSettings.getState().provider
+  const settings = useSettings.getState()
+  const provider = settings.provider
+  if(settings.chatEngine==='harness'){
+    const zh=settings.locale==='zh-CN'
+    const unsupported=()=>new ApiError('protocol',zh?'Harness 实验模式仅支持 SSE 纯文本对话，请关闭深度思考和联网搜索，勿使用附件、续写或兼容模式。':'Harness experimental mode supports SSE text only. Disable thinking/search; no attachments, prefill or buffered mode.')
+    if((provider.mode!=='openai'&&provider.mode!=='anthropic')||provider.deliveryMode==='buffered'||body.thinking.type==='enabled'||body.tools.some(t=>t.type==='deepseek_web_search')||hasFile(body)||body.messages.at(-1)?.role!=='user')throw unsupported()
+    const messages=plainMessages(body)
+    if(messages.at(-1)?.role!=='user')throw unsupported()
+    const prompt=JSON.stringify({system:body.system,messages})
+    if(new TextEncoder().encode(prompt).length>131072)throw new ApiError('protocol',zh?'Harness 文本上下文过长，请开启新会话。':'Harness text context is too long; start a new chat.')
+    try {
+      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt},signal)
+    } catch(error) {
+      if(signal.aborted)throw error
+      throw new ApiError('stream',error instanceof Error?error.message:String(error))
+    }
+    return
+  }
   if (provider.mode === 'openai') {
     yield* streamOpenAI(apiKey, body, signal)
     return
