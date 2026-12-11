@@ -95,6 +95,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            .github/workflows/android.yml
+            android-wrapper/configure.py
+            package.json
+            pnpm-lock.yaml
 
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4
@@ -176,6 +182,9 @@ jobs:
           cat >> "$app/build.gradle" <<'GRADLE'
 
           android {
+              androidResources {
+                  noCompress += ["zip"]
+              }
               packagingOptions {
                   jniLibs {
                       useLegacyPackaging = true
@@ -184,7 +193,8 @@ jobs:
               }
           }
           GRADLE
-          tail -n 12 "$app/build.gradle"
+          du -h "$app/src/main/assets/harness/rootfs.zip"
+          tail -n 18 "$app/build.gradle"
       - name: Retain corresponding PRoot and talloc sources and runtime provenance
         if: github.ref == 'refs/heads/integration/harness-android'
         uses: actions/upload-artifact@v4
@@ -217,7 +227,19 @@ jobs:
           chmod +x gradlew
           mkdir -p "$GITHUB_WORKSPACE/apk-output"
           [[ "$SIGNED" == 'true' ]]
-          ./gradlew --no-daemon assembleRelease
+          # The full guest ZIP is already compressed; allow room for AGP/zipflinger
+          # bookkeeping and cap parallel workers to keep runner memory bounded.
+          free -h
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/gradle-attempt-$attempt.log"
+            if ./gradlew --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' assembleRelease 2>&1 | tee "$log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'Received status code 429|HTTP (status )?429' "$log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
           APP_VERSION: ${{ steps.version.outputs.version }}
@@ -229,6 +251,23 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash android-wrapper/sign.sh "$RUNNER_TEMP/chat-demo-android/android/app/build/outputs/apk/release/app-release-unsigned.apk" "apk-output/chat-demo-android-v$APP_VERSION.apk"
+
+      - name: Verify signed APK contains intact full guest and native launcher
+        if: github.ref == 'refs/heads/integration/harness-android'
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - "apk-output/chat-demo-android-v$APP_VERSION.apk" "$RUNNER_TEMP/harness-bundle/rootfs.zip" <<'PY'
+          import hashlib, pathlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              asset = apk.getinfo("assets/harness/rootfs.zip")
+              assert asset.compress_type == zipfile.ZIP_STORED, "rootfs was compressed twice"
+              assert asset.file_size == pathlib.Path(sys.argv[2]).stat().st_size, "guest size mismatch"
+              with apk.open(asset) as embedded, open(sys.argv[2], "rb") as original:
+                  assert hashlib.file_digest(embedded, "sha256").digest() == hashlib.file_digest(original, "sha256").digest(), "guest digest mismatch"
+              for name in ("libproot.so", "libproot-loader.so"):
+                  assert apk.getinfo("lib/arm64-v8a/" + name).file_size > 0, name
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
