@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.0.32'
+export const APP_VERSION = '0.0.33'
 const REPO = 'xbu080675-creator/chat-demo-deepseek-android'
 
 export async function checkForUpdate(): Promise<{version: string; url: string} | null> {
