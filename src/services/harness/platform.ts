@@ -13,6 +13,10 @@ export type HarnessPlatformInfo = {
   detail?: string
   providerStatus?: string
   providerDetail?: string
+  chatState?: string
+  lastConversation?: string
+  sessionKind?: 'created'|'resumed'|''
+  chatCompletedAt?: number
   testedProfile?: { id: string; baseUrl: string; mode: string; model: string }
 }
 

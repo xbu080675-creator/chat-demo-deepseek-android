@@ -62,6 +62,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const allStreaming=useChatStore(s=>Object.keys(s.streaming).length>0)
   const [harness,setHarness]=useState<HarnessPlatformInfo|null>(null)
   const android=usesSystemKeyVault()
+  const currentHarness=harness?.lastConversation===sessionId?harness:null
+  const recentMascot=Boolean(currentHarness?.chatCompletedAt&&Date.now()-currentHarness.chatCompletedAt<8000)
   useEffect(()=>{if(!android)return;let active=true;const poll=()=>void readHarnessPlatform().then(v=>{if(active)setHarness(v)}).catch(()=>{});poll();const timer=window.setInterval(poll,1500);return()=>{active=false;window.clearInterval(timer)}},[android])
   const nativeTools = engine==='direct'&&provider.mode === 'deepseek'
   const zh = useSettings((state) => state.locale === 'zh-CN')
@@ -188,8 +190,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               showToast(zh?'请先完成 Harness 自测并选择兼容 SSE API':'Complete Harness check and select an SSE-compatible API');openSettings('data');return}
             setChatEngine('harness')
           }}>{engine==='harness'?'Harness ↔':zh?'普通聊天 ↔':'Direct ↔'}</button>
-        <span role="status">{engine==='harness'?(harness?.runtimeState==='chat-running'?(zh?'正在生成':'Generating'):(zh?'Agent 文本模式':'Agent text mode')):(zh?'直接 API':'Direct API')}</span>
-        {engine==='harness'&&harness?.runtimeState==='chat-running'?<Mascot state="working" compact/>:null}
+        <span role="status">{engine==='harness'?(currentHarness?.chatState==='running'?(zh?'正在生成':'Generating'):currentHarness?.sessionKind==='resumed'?(zh?'SDK 会话已恢复':'SDK session resumed'):currentHarness?.sessionKind==='created'?(zh?'SDK 会话已创建':'SDK session created'):(zh?'Agent 文本模式':'Agent text mode')):(zh?'直接 API':'Direct API')}</span>
+        {engine==='harness'&&currentHarness?.chatState==='running'?<Mascot state="working" compact/>:engine==='harness'&&recentMascot&&currentHarness?.chatState==='done'?<Mascot state="done" compact/>:engine==='harness'&&recentMascot&&currentHarness?.chatState==='error'?<Mascot state="error" compact/>:null}
       </div>:null}
       <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
       <div className={styles.textareaWrapper}>

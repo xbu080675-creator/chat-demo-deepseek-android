@@ -34,7 +34,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile String providerStatus="not-tested", providerDetail="";
   private volatile HarnessProviderProbe relay;
   private final Object chatLock=new Object();
-  private volatile String chatId="", chatState="idle", chatError="", activeConversation="";
+  private volatile String chatId="", chatState="idle", chatError="", activeConversation="",lastConversation="",sessionKind="";
+  private volatile long chatCompletedAt;
   private final StringBuilder chatText=new StringBuilder(),chatThinking=new StringBuilder();
   private org.json.JSONObject chatUsage=new org.json.JSONObject();
   private org.json.JSONArray chatCitations=new org.json.JSONArray();
@@ -134,7 +135,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(!"smoke-passed".equals(phase)||!bundled()){call.reject("LOCAL_SMOKE_REQUIRED");return;}
     if(!CHECK_ACTIVE.compareAndSet(false,true)){call.reject("HARNESS_BUSY");return;}
     boolean thinking=Boolean.TRUE.equals(call.getBoolean("thinking",false)),search=Boolean.TRUE.equals(call.getBoolean("search",false));
-    synchronized(chatLock){chatId=id;chatText.setLength(0);chatThinking.setLength(0);chatUsage=new org.json.JSONObject();chatCitations=new org.json.JSONArray();chatFinish="";chatState="running";chatError="";}
+    synchronized(chatLock){chatId=id;chatText.setLength(0);chatThinking.setLength(0);chatUsage=new org.json.JSONObject();chatCitations=new org.json.JSONArray();chatFinish="";chatState="running";chatError="";lastConversation=conversation;sessionKind="";chatCompletedAt=0;}
     running=true;cancelled=false;activeConversation=conversation;phase="chat-running";
     if(!GenerationForegroundService.begin(getContext(),"harness:"+id,()->{
       synchronized(ChatDemoHarnessPlugin.this){if(id.equals(chatId)&&"running".equals(chatState))stop();}
@@ -189,7 +190,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         config.put("routeKey",routeKey);
       }
       try(OutputStream out=child.getOutputStream()){out.write(config.toString().getBytes(StandardCharsets.UTF_8));}
-      final boolean[] passed={false};final String[] answer={null};
+      final boolean[] passed={false};final String[] answer={null},sessionResult={""};
       Thread reader=new Thread(()->{
         try(InputStream in=child.getInputStream()){
           ByteArrayOutputStream line=new ByteArrayOutputStream();int n;boolean overflow=false;
@@ -198,6 +199,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
               if(!overflow){
                 String s=new String(line.toByteArray(),StandardCharsets.UTF_8).trim();
                 if(s.equals("CHATDEMO_REAL_API_PASS"))passed[0]=true;
+                else if(s.equals("CHATDEMO_SESSION_CREATED"))sessionResult[0]="created";
+                else if(s.equals("CHATDEMO_SESSION_RESUMED"))sessionResult[0]="resumed";
                 else if(s.startsWith("CHATDEMO_CHAT_RESULT ")&&answer[0]==null){
                   byte[] bytes=android.util.Base64.decode(s.substring("CHATDEMO_CHAT_RESULT ".length()),android.util.Base64.DEFAULT);
                   if(bytes.length<=CHAT_LIMIT)answer[0]=new String(bytes,StandardCharsets.UTF_8);
@@ -215,7 +218,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         // The UI receives validated relay text while the real SDK consumes it.
         // Never silently mark a different SDK final answer as completed.
         if(!chatText.toString().trim().equals(answer[0].trim()))throw new IOException("SDK_TEXT_MISMATCH");
-        terminal="done";
+        sessionKind=sessionResult[0];terminal="done";
       }
     }catch(Exception e){
       synchronized(chatLock){
@@ -229,7 +232,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
       cleanupBridge();phase="smoke-passed";running=false;
       GenerationForegroundService.finish("harness:"+id);
-      synchronized(chatLock){chatState=terminal;activeConversation="";CHECK_ACTIVE.set(false);}
+      synchronized(chatLock){chatState=terminal;chatCompletedAt=System.currentTimeMillis();activeConversation="";CHECK_ACTIVE.set(false);}
     }
   }
   private volatile boolean installedRuntime;
@@ -333,6 +336,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("detail", detail);
     out.put("providerStatus",providerStatus);
     out.put("providerDetail",providerDetail);
+    out.put("chatState",chatState);out.put("lastConversation",lastConversation);out.put("sessionKind",sessionKind);out.put("chatCompletedAt",chatCompletedAt);
     try { out.put("availableBytes", new StatFs(getContext().getFilesDir().getAbsolutePath()).getAvailableBytes()); }
     catch (Exception ignored) {}
     return out;

@@ -50,3 +50,23 @@ test('rejects rewritten snapshots instead of appending incorrect text',async()=>
   await assert.rejects(async()=>{for await(const e of streamHarnessChat(route,new AbortController().signal)){void e}},/HARNESS_STREAM_INVALID/)
   assert.equal(f.starts,1);assert.equal(f.cancellations,1)
 })
+
+
+test('relays reported reasoning, citations, usage and length stop without inventing counts',async()=>{
+  const usage={input_tokens:13,output_tokens:5,cache_read_input_tokens:0,cache_creation_input_tokens:0,reportedTokens:{input:13,output:5,total:18}}
+  fixture([{state:'running',text:'',thinking:'思考摘要'},{state:'done',text:'结果',thinking:'思考摘要',finishReason:'max_tokens',usage,citations:[{url:'https://example.org/'}]}])
+  const events=[]
+  for await(const e of streamHarnessChat({...route,thinking:true,search:true},new AbortController().signal,{usage:v=>v,citation:v=>({...v,type:'web_search_result_location',title:null,cited_text:'',encrypted_index:''})}))events.push(e)
+  assert.equal(events.filter(e=>e.type==='content_block_delta'&&e.delta.type==='thinking_delta').map(e=>e.delta.thinking).join(''),'思考摘要')
+  assert.equal(events.find(e=>e.type==='message_delta').delta.stop_reason,'max_tokens')
+  assert.deepEqual(events.find(e=>e.type==='message_delta').usage,usage)
+  assert.equal(events.find(e=>e.type==='content_block_delta'&&e.delta.type==='citations_delta').delta.citation.url,'https://example.org/')
+})
+test('reported usage without finish reason remains usage only',async()=>{
+  const usage={input_tokens:2,output_tokens:1,cache_read_input_tokens:0,cache_creation_input_tokens:0,reportedTokens:{output:1}}
+  fixture([{state:'done',text:'你好',usage}])
+  const events=[]
+  for await(const e of streamHarnessChat(route,new AbortController().signal,{usage:v=>v,citation:()=>null}))events.push(e)
+  assert.deepEqual(events.find(e=>e.type==='message_usage').usage,usage)
+  assert.equal(events.some(e=>e.type==='message_delta'),false)
+})
