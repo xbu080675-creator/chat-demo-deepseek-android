@@ -308,6 +308,10 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 ### 15.4 工作区工具策略与真实 edit（内部开发）
 - 原生 HarnessToolPolicy 集中 schema 白名单、调用预算、固定路径、单次批准后的状态和真实工具结果一致性检查；宿主 JVM 测试拒绝任意路径、额外权限字段、重复调用 ID、重复写入、歧义替换、越界内容及被篡改的前序结果。read 可读取本轮生成文件，write 只新建一次，edit 仅对已生成文件进行唯一字面替换，预览完整修改后内容；每次仍需人工审批，最终文件字节与最后批准版本一致才保存。输入文件永不修改。不开放 shell 或第三方工具。每轮最多4次工具调用、5次模型请求，用户显式确认，耗时预算相应增加；SDK fixture 覆盖2次 read + write + edit + 最终回答与字节比较。上轮真实 read/write Linux、ARM64、Android CI 全部通过；SAF 真机验收仍待。保留统一交付策略及酒馆协作边界。
 
+### 15.5 统一工作区入口与实际多轮用量
+- 工作区权限、文本副本、可选生成/修改文件统一收进复用 Modal；输入框不新增常驻配置行。本轮授权仍默认关闭、发送后重置、禁用后清空选择，不新增永久权限。已选状态仅在同一固定入口呈现。
+- OpenAI 工具模式按每个真实请求的最后 provider usage 快照累计，只有全部已完成请求均提供有效 prompt/completion 时才输出任务合计；cache hit/miss、reasoning 子项仅在全部请求完整且一致时显示，不重复加缓存和推理 Token。不强制兼容网关支持 stream_options；缺失或矛盾用量不伪造总计，失败/取消的已发生费用仍可能未进入最终账单。宿主 JVM 新增汇总/缺失/矛盾计数测试。SAF 导出提交 5679cdf Android 构建已通过，真机仍待。
+
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
 首个受限工具实验：用户单轮显式选择只读模式（OpenAI Chat Completions SSE、关闭思考/原生搜索），原生 relay 仅透传上游真实 SDK read schema，缓冲完整工具参数，强制唯一调用 read(file_path=chatdemo-runtime-info.txt)，用户单次批准后才转给 SDK；文件在本轮隔离临时 SDK 工作区创建，内容是实际 Node 版本、process.platform/arch。第二次模型 POST 必须含实际 SDK tool result 与对应 call ID，拒绝其他工具/路径/参数，不自动重发，最多2次请求；拒绝/超时/停止结束本轮。工具模式暂缓流式正文至每轮完整校验；不展示未经汇总的多轮 usage/费用；SDK 临时会话不复用普通会话镜像，后续正常聊天按历史匹配决定重建。原生 UI 显示真实批准和结果状态（暂不作为持久工具消息）；Linux fixture 新增真实 SDK read -> 文件结果 -> 第二次模型调用验收，未等同 Android native gate 或真实网关验证。非通用工具、非任意文件访问、非设备控制，PRoot 仍非安全沙箱。原签名、包名、vault、固定 runtime pin 不变。工具调用、用户审批、拒绝、超时及真机回归均须实测。

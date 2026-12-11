@@ -177,6 +177,8 @@ jobs:
           java -cp "$RUNNER_TEMP/runtime-file-tests" io.github.xbu080675.chatdemo.RuntimeFilesTest
           javac -d "$RUNNER_TEMP/runtime-file-tests" android-wrapper/HarnessToolPolicy.java android-wrapper/harness/HarnessToolPolicyTest.java
           java -cp "$RUNNER_TEMP/runtime-file-tests" io.github.xbu080675.chatdemo.HarnessToolPolicyTest
+          javac -d "$RUNNER_TEMP/runtime-file-tests" android-wrapper/HarnessUsageAccumulator.java android-wrapper/harness/HarnessUsageAccumulatorTest.java
+          java -cp "$RUNNER_TEMP/runtime-file-tests" io.github.xbu080675.chatdemo.HarnessUsageAccumulatorTest
 
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4

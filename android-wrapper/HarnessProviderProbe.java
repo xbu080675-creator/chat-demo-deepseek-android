@@ -25,6 +25,7 @@ final class HarnessProviderProbe implements AutoCloseable {
   synchronized String[] toolSnapshot(){return new String[]{toolState,approvalId,pendingPath,pendingName,"awaiting-approval".equals(toolState)?pendingContent:""};}
   private synchronized void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
   private final HarnessToolPolicy toolPolicy=new HarnessToolPolicy();
+  private final HarnessUsageAccumulator toolUsage=new HarnessUsageAccumulator();
   private volatile String pendingPath="",pendingName="",pendingContent="";
   void enableWrite(){toolPolicy.enableWrite();}
   String approvedWrite(){return toolPolicy.expectedOutput();}
@@ -213,17 +214,29 @@ final class HarnessProviderProbe implements AutoCloseable {
     } catch(Exception e){if(!status.startsWith("HTTP_"))status=closed?"cancelled":e.getMessage()!=null&&e.getMessage().matches("[A-Z_]{3,40}")?e.getMessage():"UPSTREAM_IO";finished=true;throw e;}
     finally{call=null;}
   }
+  private static Map<String,Object> usageMap(JSONObject object)throws Exception{
+    if(object==null)return null;
+    Map<String,Object> result=new LinkedHashMap<>();
+    for(String key:new String[]{"prompt_tokens","completion_tokens","total_tokens","prompt_cache_hit_tokens","prompt_cache_miss_tokens"}){
+      if(object.has(key)&&!object.isNull(key))result.put(key,object.get(key));
+    }
+    JSONObject prompt=object.optJSONObject("prompt_tokens_details"),completion=object.optJSONObject("completion_tokens_details");
+    if(prompt!=null&&prompt.has("cached_tokens"))result.put("prompt_tokens_details",Collections.singletonMap("cached_tokens",prompt.get("cached_tokens")));
+    if(completion!=null&&completion.has("reasoning_tokens"))result.put("completion_tokens_details",Collections.singletonMap("reasoning_tokens",completion.get("reasoning_tokens")));
+    return result;
+  }
   /** Buffer a single tool-mode round until every tool argument is known. Never feed partial or unapproved calls to SDK. */
   private void relayReadTurn(ResponseBody response,OutputStream out)throws Exception{
     StringBuilder wire=new StringBuilder(),name=new StringBuilder(),args=new StringBuilder(),id=new StringBuilder(),text=new StringBuilder();
-    String finish="";boolean tool=false,done=false;
+    String finish="";boolean tool=false,done=false;Map<String,Object> usage=null;
     try(BufferedReader reader=new BufferedReader(new InputStreamReader(new BoundedInput(response.byteStream()),StandardCharsets.UTF_8))){
       String line;while((line=reader.readLine())!=null){
         wire.append(line).append('\n');
         if(!line.startsWith("data:"))continue;
         String value=line.substring(5).trim();if(value.isEmpty())continue;if(value.equals("[DONE]")){done=true;continue;}
         if(done)throw new IOException("INVALID_TOOL_STREAM");
-        JSONObject obj=new JSONObject(value);org.json.JSONArray choices=obj.optJSONArray("choices");
+        JSONObject obj=new JSONObject(value);JSONObject reported=obj.optJSONObject("usage");if(reported!=null)usage=usageMap(reported);
+        org.json.JSONArray choices=obj.optJSONArray("choices");
         if(choices==null||choices.length()==0)continue;
         if(choices.length()!=1)throw new IOException("INVALID_TOOL_STREAM");
         JSONObject choice=choices.getJSONObject(0),delta=choice.optJSONObject("delta");
@@ -242,6 +255,7 @@ final class HarnessProviderProbe implements AutoCloseable {
       }
     }
     if(!done||finish.isEmpty())throw new IOException("INCOMPLETE_TOOL_STREAM");
+    toolUsage.finishRound(usage);
     if(tool){
       if(!"tool_calls".equals(finish)||!id.toString().matches("[A-Za-z0-9_-]{1,256}"))throw new IOException("TOOL_NOT_ALLOWED");
       JSONObject parameters=new JSONObject(args.toString());Map<String,Object> input=new LinkedHashMap<>();
@@ -254,9 +268,12 @@ final class HarnessProviderProbe implements AutoCloseable {
       if(requests>1&&!"result-received".equals(toolState))throw new IOException("SDK_READ_RESULT_MISSING");
       if(requests==1)setToolState("not-used");
       else setToolState("done");
-      // No fabricated aggregate usage: tool mode intentionally omits per-turn billing for now.
       if(textObserver!=null)textObserver.accept(text.toString());
-      if(eventObserver!=null)eventObserver.accept(new JSONObject().put("choices",new org.json.JSONArray().put(new JSONObject().put("index",0).put("finish_reason",finish))));
+      if(eventObserver!=null){
+        JSONObject event=new JSONObject().put("choices",new org.json.JSONArray().put(new JSONObject().put("index",0).put("finish_reason",finish)));
+        Map<String,Object> counts=toolUsage.report(requests);if(!counts.isEmpty())event.put("usage",new JSONObject(counts));
+        eventObserver.accept(event);
+      }
       status="response-delivered";finished=true;
     }
     respond(out,200,"text/event-stream; charset=utf-8");out.write(wire.toString().getBytes(StandardCharsets.UTF_8));out.flush();

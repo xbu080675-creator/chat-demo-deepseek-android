@@ -385,3 +385,7 @@
 .workspaceWrite { display:flex;align-items:center;gap:3px;white-space:nowrap;flex:none; }
 
 .taskArtifactText { min-height:100px;max-height:210px;width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--jelly-control);border:1px solid var(--jelly-edge);border-radius:8px; }
+
+.workspacePanel{display:flex;flex-direction:column;gap:12px;max-height:min(65dvh,520px);overflow:auto}
+.workspaceOption{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--jelly-edge);border-radius:12px;background:var(--jelly-canvas);min-width:0}
+.workspaceOption>span{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.workspaceOption strong{color:var(--dsw-alias-label-primary);font-size:14px}.workspaceOption small{font-size:12px;line-height:1.45}.workspaceOption input{flex:none;width:18px;height:18px}.workspaceOption .workspaceName{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
