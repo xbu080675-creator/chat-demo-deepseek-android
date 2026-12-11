@@ -136,3 +136,14 @@ v0.0.30 构建 48699459549 成功，签名 APK artifact 约 520 MB；Android 16 
 
 ### v0.0.33 — 运行时独立版本、覆盖更新免重装
 用户要求 APP 更新或覆盖安装时不重复解压 Harness。原实现每次 CI 重新生成 Linux guest，依赖/镜像内容可能变化，导致 manifest hash 改变；自测状态仅内存保存。新增 runtime-pin.json，固定经 0.0.32 真机使用的 guest（run 48704723610，artifact 16482399961，manifest 6ea01daa306b1aad94458e023520e6d360c2e6b1c6d6ee0135f89c6d696d05d9）；CI 优先从精确 cache 或指定 run 的 artifact 取回同一 ZIP，并核对摘要，不因 UI 或 APP_VERSION 改动生成新 guest。更新引擎需显式选择新已测试产物和 manifest。原生以既有 v2-<hash>/complete 和关键文件识别安装，旧 0.0.32 同一产物直接复用。smoke.mjs、real-probe.mjs、upstream.json 独立从签名 APK assets 复制至临时桥接目录，通过 PRoot bind 挂载，退出清理；脚本改变不重解压 rootfs。插件加载时自动识别已有安装，首次从 0.0.32 升级可能自动执行一次无凭据本地自测；通过后保存 receipt，绑定 guest manifest、桥接脚本、PRoot/loader 摘要、Android fingerprint，条件不变则重启恢复已验证状态，变化则自动离线自测。receipt 是历史验证记录，不代表进程常驻或真实 API 探针仍有效；真实请求始终手动确认。设置页区分首次安装和重跑本地自测。首次安装仍需解压，真正卸载/清数据会丢失 app 私有文件及可能的 Keystore 凭据；旧 runtime 不自动删除。签名、包名和 vault 格式不变。此版仍为完整 APK，不代表轻量差分下载；固定 guest artifact 与 Actions cache 可能过期/被驱逐，届时构建应失败而非静默重建，后续需建立持久内容寻址资产仓库。CI 和真机覆盖升级复用待验证。
+
+### v0.0.33 真机验收
+2026-12-11 用户确认 0.0.33 没有问题，作为后续功能接入的运行时复用基线。验收范围来自用户反馈，不表示所有设备、网络和长期重启场景均已覆盖。
+
+## 14. v0.0.34 — Harness 主聊天文本功能接入（实验）
+- 继续使用 runtime-pin.json 所选 0.0.32 guest、0.0.33 的独立桥接与运行时保留机制；此版不升级 Node、DSH、Ubuntu 或 Keystore 格式。桥接脚本变更后自动执行一次离线自测，不应重新解压完整 runtime。保留固定签名及 main 稳定分支。
+- 设置 > 数据管理 > Harness 新增“聊天执行引擎”选择：普通聊天（默认）/ Harness 文本模式（实验）。选择后原主聊天页面通过真实上游 SDK 生成，既有会话历史、消息分支、停止与 IndexedDB 保存路径继续使用。切换仅在无正在生成任务时允许；浏览器仍走普通聊天。没有自动回退或自动重发。
+- src/services/harness/chat.ts 以随机请求 ID 调用 ChatDemoHarness.startChat/pollChat/cancelChat；原生共用运行时锁、精确匹配已激活的加密 profile id/base URL/protocol/model。每轮运行独立 SDK 子进程，传递本地临时代理 token、模型与纯文本上下文，实际 Key 仍由 Android HTTPS 代理添加，不写入 guest。现有多轮文本历史和 system 作为标记化 JSON 文本交给 SDK，并非上游持久 session/resume 或原生 role seed；原生会话持久化及工具交互留待后续。
+- 每轮最多一次模型 POST，SSE-only，输出请求上限 2048 token、上下文 UTF-8 128 KiB，SDK profile 模型 contextWindow 8192（实际模型可能更小，过长仍可能失败）。代理持续过滤请求工具声明及响应工具调用；审批拒绝，用户问题取消。正文通过已校验的上游 SSE 事件、原生有界增量缓冲和 request ID polling 映射为现有消息事件；SDK 最终回答与累计正文一致才标记完成。取消或断流保留已接收正文，不自动切回直接 API。实际用量和网关账单 ID 暂未接入，不制造 token 数或以本地 ID 查询账单。只有 OpenAI / Anthropic 兼容纯文本 SSE 可使用，JSON buffered、附件、思考块、联网搜索、续写暂不支持；开关提示限制。并发仅单 Harness 请求，后台保活和进程死亡恢复未完成。PRoot 仍非强安全沙箱，不开放任意 shell、MCP、Shizuku/ADB 执行。
+- 自动化：tests/harness-chat.test.mjs 测试流式顺序、文本去重、断流、取消与不伪造用量；Linux SDK fixture 追加双协议用户文本输入和 SDK 最终回答检查。CI 与实际手机测试待验证。验收顺序：覆盖安装，不重装引擎；自动自测；开启 Harness 模式，发送简短问题，继续追问上轮上下文，生成中停止，重开聊天核对记录，再切普通模式回归。请勿将真实 API key、用户聊天或私密日志上传至仓库。
+- 下一阶段：优先上游 SDK 持久 session、完整通知与工具审批协议，真实 token accounting、Agent 工作区和工具卡片；再接 MCP/Skills、受控设备工具。不是把上游完整包已包含的能力当作已在 APP 接入。
