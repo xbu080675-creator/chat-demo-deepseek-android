@@ -122,3 +122,11 @@ v0.0.30 构建 48699459549 成功，签名 APK artifact 约 520 MB；Android 16 
 
 ### v0.0.31 真机运行时里程碑
 2026-12-11：提交 fd1592cb355777a98b1548d55b630e5558041210 对应三条 CI 全部成功（APK 48701644830、ARM64 Linux 48701644991、SDK 48701644953）。用户提供 Android SDK 36 / ARM64 真机截图，运行状态“双协议自测通过 · 现实交互禁用”，可用空间 82.37 GiB，Shizuku 已授权。该状态由固定无用户凭据的 SDK fixture 双协议 PASS 且进程正常退出产生，证明此次安装、PRoot/loader、Node 和上游 SDK 本地模拟请求闭环在该设备跑通；旧 AccessDeniedException 不再出现，但无旧版精确操作日志，不能断言唯一根因。尚未验证用户网关真实请求、持久 IPC、实际工具/审批、后台生命周期及全功能 Agent UI。下一步在完整发行包基础上接入真实 SDK 会话桥接和受控用户 API 请求，继续保留普通聊天、固定签名与 main 稳定分支。
+
+## 13. v0.0.32 — 系统凭据保险库及真实 Harness 文本入口（实验）
+- Android 原生 ChatDemoVault 使用 AndroidKeyStore 内 AES-256-GCM 主密钥（随机 IV、固定 AAD、认证标签），将完整 API profile 文档以 AtomicFile 保存至 noBackupFilesDir/api-profiles.v1.enc。主密钥不导出；是否由硬件保护取决于设备。现有 allowBackup=false 保持。此版本保护静态存储，不承诺抵御已取得应用进程权限的攻击。
+- 首次启动在 UI 初始化前读取已有 vault；无 vault 才读取旧 profile 记录或 legacy 单一档案，先严格验证、原子加密写入、再读回逐字比对，成功才移除 localStorage 中 api-profile-state-v1/api-key/provider/model-ids。已有 vault 解密失败、旧档案格式损坏或清理失败时停止启动并提示重试，不自动生成新 key、清空历史或回退明文。多档案新增/切换/删除及模型更新等待原生持久化，失败不切换内存配置。浏览器版本仍使用旧存储，不宣称 Keystore。旧明文删除不等于物理安全擦除；若怀疑旧 Key 已泄漏应在提供商处轮换。
+- 为兼容现有普通聊天、模型发现、账单、DeepSeek 专属附件和语音，当前版本把解密后的 profile 放在 WebView 运行内存，不再落入 localStorage；尚未把所有普通聊天请求改成仅原生解密的引用模式。历史 ZIP 不新增密钥；Keystore 不是跨设备备份，卸载、清数据或密钥失效可能丢失。签名包名保持一致。测试覆盖迁移/readback、多个 profile、失败保留、重复启动、清理中断和不回退。
+- Harness 实验文本入口由原生读取已保存且当前激活的确切 id/base/mode/model，真实 Key 不交给 Linux guest。每次调用独立 PRoot SDK 进程，stdin JSON 仅含 prompt、模型、loopback 地址和临时随机令牌；使用固定单轮文本 patch，关闭已识别工具插件、拒绝审批/用户问题、禁用遥测和 session-log 上传。原生 loopback relay 绑定 127.0.0.1 随机端口、校验临时令牌、限制单次 SSE POST、模型及内容类型、拒绝工具声明及工具消息；仅向当前已保存 HTTPS 路径添加真实认证头，不跟随重定向、不自动重发。代理限制输入/响应大小，输出上限 2048（拒绝异常上限）。运行结束/取消关闭监听和网络。SDK 通过本地 mock 测试后才允许 APK 构建。该边界并非 OS 强沙箱；真正任意工具、插件/MCP、Shizuku/ADB 操作及权限审批 UI 仍未开放。
+- 设置 > 数据管理：检查 Android Keystore 提示、已有 profile/模型是否保留；运行本地双协议自测后，输入简短问题，明确同意可能计费的真实 Harness 请求。单轮最终回答显示在设置页，不是普通聊天会话的实时流式 UI；不自动重发。SDK 在 guest 生成临时会话日志并正常退出清理，强制终止可能留残余文本，未做持久会话和自动恢复。旧 v0.0.31 guest 版本保留；新增脚本改变 manifest，首次 0.0.32 自测可能需要再次解压完整 guest。
+- 本版本没有完成原定全部 Agent UI、多轮持久会话、流式 token 显示、工具执行/MCP 管理和设备操作；先验证凭据安全和真实 SDK 网络闭环，再开放这些能力。main 不动；CI 和真机覆盖升级、加密迁移、实际中转站连接均待验证。
