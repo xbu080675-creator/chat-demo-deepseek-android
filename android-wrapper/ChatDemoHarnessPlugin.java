@@ -33,6 +33,82 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile String result = "not-tested";
   private volatile String providerStatus="not-tested", providerDetail="";
   private volatile HarnessProviderProbe relay;
+  private volatile boolean installedRuntime;
+  private Path bridgeDir;
+  private static final String[] BRIDGE_FILES={"smoke.mjs","real-probe.mjs","upstream.json"};
+  private String pinnedIdentity() throws Exception {
+    try(InputStream in=getContext().getAssets().open("harness/runtime-pin.json")){
+      byte[] data=readBounded(in,16384);
+      org.json.JSONObject pin=new org.json.JSONObject(new String(data,StandardCharsets.UTF_8));
+      String id=pin.getString("manifest");
+      require(pin.getInt("schema")==1 && id.matches("[a-f0-9]{64}"),"invalid runtime pin");
+      return id;
+    }
+  }
+  private static byte[] readBounded(InputStream in,int limit) throws IOException {
+    ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[16384];int n;
+    while((n=in.read(buf))!=-1){require(out.size()+n<=limit,"asset size limit");out.write(buf,0,n);}
+    return out.toByteArray();
+  }
+  private Path existingRoot(String id) throws IOException {
+    Path base=getContext().getNoBackupFilesDir().toPath().resolve("harness-bundles");
+    Path installed=base.resolve("v2-"+id),root=installed.resolve("rootfs"),marker=installed.resolve("complete");
+    if(!Files.isDirectory(base,LinkOption.NOFOLLOW_LINKS)||!Files.isDirectory(installed,LinkOption.NOFOLLOW_LINKS)||
+       !Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)||!Files.isRegularFile(marker,LinkOption.NOFOLLOW_LINKS)||
+       Files.size(marker)!=64)return null;
+    if(!new String(Files.readAllBytes(marker),StandardCharsets.UTF_8).equals(id))return null;
+    // Check required paths without following any guest absolute symlink in host operations.
+    Path node=root.resolve("usr/local/bin/node"),sdk=root.resolve("opt/chatdemo/harness/node_modules/@deepseek-ai/dsh-sdk-client/lib/index.js");
+    if(!Files.isRegularFile(node,LinkOption.NOFOLLOW_LINKS)||!Files.isRegularFile(sdk,LinkOption.NOFOLLOW_LINKS))return null;
+    return root;
+  }
+  private String receiptIdentity(String id) throws Exception {
+    MessageDigest digest=MessageDigest.getInstance("SHA-256");
+    digest.update(("smoke-receipt-v1:"+id+":"+Build.FINGERPRINT).getBytes(StandardCharsets.UTF_8));
+    for(String name:BRIDGE_FILES){
+      digest.update(name.getBytes(StandardCharsets.UTF_8));
+      try(InputStream in=getContext().getAssets().open("harness/bridge/"+name)){
+        digest.update(MessageDigest.getInstance("SHA-256").digest(readBounded(in,2*1024*1024)));
+      }
+    }
+    File lib=new File(getContext().getApplicationInfo().nativeLibraryDir);
+    for(String name:new String[]{"libproot.so","libproot-loader.so"}){
+      MessageDigest fileHash=MessageDigest.getInstance("SHA-256");
+      try(InputStream in=new FileInputStream(new File(lib,name))){
+        byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)fileHash.update(buf,0,n);
+      }
+      digest.update(fileHash.digest());
+    }
+    return hex(digest.digest());
+  }
+  private boolean hasReceipt(Path root,String id) throws Exception {
+    Path receipt=root.getParent().resolve("smoke-receipt");
+    return Files.isRegularFile(receipt,LinkOption.NOFOLLOW_LINKS)&&Files.size(receipt)==64&&
+      new String(Files.readAllBytes(receipt),StandardCharsets.UTF_8).equals(receiptIdentity(id));
+  }
+  private void saveReceipt(Path root,String id) throws Exception {
+    android.util.AtomicFile file=new android.util.AtomicFile(root.getParent().resolve("smoke-receipt").toFile());
+    FileOutputStream out=file.startWrite();
+    try{out.write(receiptIdentity(id).getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
+    catch(Exception e){file.failWrite(out);throw e;}
+  }
+  private void clearReceipt(Path root) throws IOException {
+    new android.util.AtomicFile(root.getParent().resolve("smoke-receipt").toFile()).delete();
+  }
+  @Override public void load(){
+    super.load();
+    if(!bundled()||!CHECK_ACTIVE.compareAndSet(false,true))return;
+    running=true;cancelled=false;phase="verifying";
+    new Thread(()->{
+      try{
+        Path root=existingRoot(pinnedIdentity());
+        if(root==null){phase="idle";running=false;CHECK_ACTIVE.set(false);return;}
+        installedRuntime=true;
+      }catch(Exception e){phase="error";detail="runtime restore / "+e.getClass().getSimpleName();running=false;CHECK_ACTIVE.set(false);return;}
+      // Existing installations restore a verified receipt or run an offline check once.
+      runFixedCheck(true);
+    },"harness-restore").start();
+  }
 
   private boolean bundled() {
     if (Build.VERSION.SDK_INT < 26 || !Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")) return false;
@@ -49,6 +125,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("sdkInt", Build.VERSION.SDK_INT);
     out.put("runtimeState", bundled() ? phase : "not-packaged");
     out.put("bundled", bundled());
+    out.put("installedRuntime", installedRuntime);
     out.put("canExecute", false);
     out.put("busy", running);
     out.put("completedBytes", done);
@@ -66,7 +143,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if (!bundled()) { call.reject("ARM64 runtime unavailable (Android 8+ required)"); return; }
     if (!CHECK_ACTIVE.compareAndSet(false,true)) { call.reject("Runtime operation already active"); return; }
     running = true; cancelled = false; done = 0; total = 0; phase = "verifying"; detail = ""; operation = "open-bundle"; guestPath = ""; result = "not-tested";
-    new Thread(this::runFixedCheck, "harness-runtime-check").start();
+    new Thread(()->runFixedCheck(false), "harness-runtime-check").start();
     call.resolve(snapshot());
   }
   @PluginMethod public synchronized void checkProvider(PluginCall call) {
@@ -128,6 +205,9 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private void step(String op, String path) { operation=op; guestPath=path; }
   private static void mode(Path p, int m) throws Exception { android.system.Os.chmod(p.toString(), m); }
   private Path install() throws Exception {
+    String pinned=pinnedIdentity();
+    Path reuse=existingRoot(pinned);
+    if(reuse!=null){installedRuntime=true;return reuse;}
     Path base = getContext().getNoBackupFilesDir().toPath().resolve("harness-bundles");
     step("create-private-base",""); Files.createDirectories(base);
     Path staging = null;
@@ -144,6 +224,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       int lf = all.indexOf('\n'); require(lf>0, "invalid manifest header");
       String[] header = all.substring(0,lf).split("\t",-1);
       require(header.length==3 && header[0].equals("chatdemo-rootfs-v1") && header[1].matches("[a-f0-9]{64}"), "invalid manifest schema");
+      require(pinned.equals(header[1]),"runtime pin mismatch");
       String body = all.substring(lf+1);
       require(hex(MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8))).equals(header[1]), "manifest digest mismatch");
       long archiveBytes = Long.parseLong(header[2]); require(archiveBytes>0 && archiveBytes<=MAX_BYTES, "invalid expanded size");
@@ -184,8 +265,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       // Separate layout identity from the v1 hardlink-based installer.
       step("check-install-marker","");
       Path installed=base.resolve("v2-"+header[1]), root=installed.resolve("rootfs"), marker=installed.resolve("complete");
-      if (Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(marker,LinkOption.NOFOLLOW_LINKS)
-          && new String(Files.readAllBytes(marker),StandardCharsets.UTF_8).equals(header[1])) { done=total; return root; }
+      if (existingRoot(pinned)!=null) { installedRuntime=true;done=total; return root; }
       require(!Files.exists(installed,LinkOption.NOFOLLOW_LINKS),"incomplete installed version; app restart required");
       require(new StatFs(base.toString()).getAvailableBytes()>total+128L*1024*1024,"insufficient storage");
       step("create-staging","");
@@ -228,7 +308,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       require(done==total,"incomplete install");
       step("write-install-marker",""); Files.write(staging.resolve("complete"),header[1].getBytes(StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
       ensureActive(); step("activate-install",""); Files.move(staging,installed,StandardCopyOption.ATOMIC_MOVE); staging=null;
-      return root;
+      installedRuntime=true;return root;
     } finally {
       // A cleanup exception must not replace the actual installation failure.
       if (staging!=null) try { deleteTree(staging); } catch (IOException | RuntimeException cleanup) {
@@ -237,7 +317,18 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
   }
 
+  private void cleanupBridge(){
+    Path old=bridgeDir;bridgeDir=null;
+    if(old!=null)try{deleteTree(old);}catch(IOException|RuntimeException ignored){}
+  }
   private ProcessBuilder guestProcess(Path root,String script) throws Exception {
+      cleanupBridge();
+      bridgeDir=Files.createTempDirectory(getContext().getCacheDir().toPath(),"harness-bridge-");
+      for(String name:BRIDGE_FILES){
+        try(InputStream in=getContext().getAssets().open("harness/bridge/"+name)){
+          Files.write(bridgeDir.resolve(name),readBounded(in,2*1024*1024),StandardOpenOption.CREATE_NEW);
+        }
+      }
       File lib=new File(getContext().getApplicationInfo().nativeLibraryDir);
       File tmp=new File(getContext().getCacheDir(),"harness-proot");
       require(tmp.isDirectory() || tmp.mkdirs(),"temporary directory unavailable");
@@ -250,6 +341,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         "-b",r+"/opt/chatdemo/android-check/proc-stat:/proc/stat",
         "-b",r+"/opt/chatdemo/android-check/proc-loadavg:/proc/loadavg",
         "-b",r+"/opt/chatdemo/android-check/proc-uptime:/proc/uptime",
+        "-b",bridgeDir.toString()+":/opt/chatdemo/android-check",
         "-w","/opt/chatdemo/harness","/usr/bin/env","-i","HOME=/tmp","TMPDIR=/tmp","USER=harness",
         "LANG=C.UTF-8","DSH_TELEMETRY_DISABLED=1",
         "PATH=/opt/chatdemo/harness/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
@@ -299,13 +391,16 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }finally{
       HarnessProviderProbe active=relay;if(active!=null)active.close();relay=null;
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
-      phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);
+      cleanupBridge();phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);
     }
   }
 
-  private void runFixedCheck() {
+  private void runFixedCheck(boolean restore) {
     try {
-      Path root=install(); ensureActive(); phase="starting"; step("prepare-proot","");
+      String id=pinnedIdentity();
+      Path root=install(); ensureActive();
+      if(restore&&hasReceipt(root,id)){phase="smoke-passed";result="both-protocols-passed";return;}
+      clearReceipt(root);phase="starting"; step("prepare-proot","");
       ProcessBuilder pb=guestProcess(root,"/opt/chatdemo/android-check/smoke.mjs");
       ensureActive(); step("start-native-proot",""); Process child=pb.start(); process=child; if(cancelled) child.destroyForcibly();
       phase="sdk-smoke"; step("run-fixed-sdk-fixture","");
@@ -335,7 +430,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       reader.join(5000); ensureActive();
       require(!reader.isAlive() && child.exitValue()==0 && markers[0] && markers[1],
         "SDK smoke exit "+child.exitValue()+" "+diagnostic[0]+" (OpenAI="+markers[0]+", Anthropic="+markers[1]+")");
-      phase="smoke-passed"; result="both-protocols-passed";
+      saveReceipt(root,id);phase="smoke-passed"; result="both-protocols-passed";
     } catch(Exception e) {
       String failedPhase=phase;
       phase=cancelled?"cancelled":"error";
@@ -353,7 +448,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       detail=failedPhase+" / "+operation+" · "+classification+(location.isEmpty()?"":" · guest:/"+location);
       result="not-passed";
     } finally {
-      Process p=process; if(p!=null && p.isAlive()) p.destroyForcibly(); process=null; running=false; CHECK_ACTIVE.set(false);
+      Process p=process; if(p!=null && p.isAlive()) p.destroyForcibly(); process=null; cleanupBridge();running=false; CHECK_ACTIVE.set(false);
     }
   }
 }
