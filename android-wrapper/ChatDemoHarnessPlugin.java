@@ -36,7 +36,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private final Object chatLock=new Object();
   private volatile String chatId="", chatState="idle", chatError="", activeConversation="",lastConversation="",sessionKind="";
   private volatile long chatCompletedAt;
-  private volatile String lastToolState="";
+  private volatile String[] lastToolSnapshot={"","",""};
   private volatile HarnessTaskJournal activeJournal;
   private final StringBuilder chatText=new StringBuilder(),chatThinking=new StringBuilder();
   private org.json.JSONObject chatUsage=new org.json.JSONObject();
@@ -140,7 +140,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(readTool&&(!"openai".equals(mode)||thinking||search)){CHECK_ACTIVE.set(false);call.reject("TOOL_MODE_REQUIRES_PLAIN_OPENAI");return;}
     String workspaceText=call.getString("workspaceText");
     if(workspaceText!=null&&(!readTool||workspaceText.trim().isEmpty()||workspaceText.indexOf(0)>=0||workspaceText.getBytes(StandardCharsets.UTF_8).length>8192)){CHECK_ACTIVE.set(false);call.reject("WORKSPACE_FILE_INVALID");return;}
-    lastToolState="";
+    lastToolSnapshot=new String[]{"","",""};
     synchronized(chatLock){chatId=id;chatText.setLength(0);chatThinking.setLength(0);chatUsage=new org.json.JSONObject();chatCitations=new org.json.JSONArray();chatFinish="";chatState="running";chatError="";lastConversation=conversation;sessionKind="";chatCompletedAt=0;}
     running=true;cancelled=false;activeConversation=conversation;phase="chat-running";
     try{activeJournal=conversation.isEmpty()?null:HarnessTaskJournal.begin(conversationMirror(conversation),id,readTool);}
@@ -177,7 +177,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   @PluginMethod public void answerReadTool(PluginCall call){
     HarnessProviderProbe active=relay;
-    if(!chatId.equals(call.getString("requestId",""))||!"running".equals(chatState)||active==null||!active.decideRead(call.getString("approvalId",""),Boolean.TRUE.equals(call.getBoolean("allow",false)))){call.reject("TOOL_APPROVAL_STALE");return;}
+    if(!chatId.equals(call.getString("requestId",""))||!"running".equals(chatState)||active==null||!active.decideRead(call.getString("approvalId",""),call.getString("toolPath",""),Boolean.TRUE.equals(call.getBoolean("allow",false)))){call.reject("TOOL_APPROVAL_STALE");return;}
     call.resolve();
   }
   private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search,String conversation,boolean readTool,String workspaceText,HarnessTaskJournal journal){
@@ -265,7 +265,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         HarnessProviderProbe active=relay;if(active!=null)chatError+=" / "+active.status();
       }
     }finally{
-      HarnessProviderProbe active=relay;if(active!=null){lastToolState=active.toolState();active.close();}relay=null;
+      HarnessProviderProbe active=relay;if(active!=null){active.close();lastToolSnapshot=active.toolSnapshot();}relay=null;
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
       cleanupBridge();phase="smoke-passed";
       if(journal!=null)journal.record("task-"+terminal,terminal);
@@ -376,7 +376,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("providerStatus",providerStatus);
     out.put("providerDetail",providerDetail);
     out.put("chatState",chatState);out.put("lastConversation",lastConversation);out.put("sessionKind",sessionKind);out.put("chatCompletedAt",chatCompletedAt);
-    HarnessProviderProbe activeRelay=relay;out.put("toolState",activeRelay==null?lastToolState:activeRelay.toolState());out.put("toolRequestId",chatId);out.put("toolApprovalId",activeRelay==null?"":activeRelay.approvalId());out.put("toolPath",activeRelay==null?"":activeRelay.toolPath());
+    HarnessProviderProbe activeRelay=relay;String[] tool=activeRelay==null?lastToolSnapshot:activeRelay.toolSnapshot();out.put("toolState",tool[0]);out.put("toolRequestId",chatId);out.put("toolApprovalId",activeRelay==null?"":tool[1]);out.put("toolPath",tool[2]);
     synchronized(chatLock){out.put("chatActivity",chatThinking.length()>0&&chatText.length()==0?"thinking":"working");}
     try { out.put("availableBytes", new StatFs(getContext().getFilesDir().getAbsolutePath()).getAvailableBytes()); }
     catch (Exception ignored) {}

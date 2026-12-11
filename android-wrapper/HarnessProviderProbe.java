@@ -22,21 +22,19 @@ final class HarnessProviderProbe implements AutoCloseable {
   private volatile String toolState="",approvalId="";
   private volatile java.util.function.Consumer<String> toolObserver;
   void observeToolState(java.util.function.Consumer<String> observer){toolObserver=observer;}
-  String approvalId(){return approvalId;}
-  private void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
+  synchronized String[] toolSnapshot(){return new String[]{toolState,approvalId,pendingPath};}
+  private synchronized void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
   private final Map<String,String> approvedReads=new LinkedHashMap<>();
   private volatile String pendingPath="";
   private boolean selectedFile;
   private static final int MAX_READ_ROUNDS=4;
   private static final String SELECTED_FILE="chatdemo-selected-input.txt";
   void enableSelectedFile(){selectedFile=true;}
-  String toolPath(){return pendingPath;}
   private Boolean approval;
   private static final String READ_FILE="chatdemo-runtime-info.txt";
-  String toolState(){return toolState;}
-  synchronized boolean decideRead(String id,boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null||id.isEmpty()||!id.equals(approvalId))return false;approval=allow;notifyAll();return true;}
-  private synchronized void awaitReadApproval()throws Exception{
-    approvalId=UUID.randomUUID().toString();approval=null;setToolState("awaiting-approval");
+  synchronized boolean decideRead(String id,String path,boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null||id.isEmpty()||!id.equals(approvalId)||!pendingPath.equals(path))return false;approval=allow;notifyAll();return true;}
+  private synchronized void awaitReadApproval(String path)throws Exception{
+    pendingPath=path;approvalId=UUID.randomUUID().toString();approval=null;setToolState("awaiting-approval");
     long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
     while(approval==null&&!closed){long left=end-System.nanoTime();if(left<=0)break;wait(Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)));}
     if(closed||!Boolean.TRUE.equals(approval)){setToolState(closed?"cancelled":approval==null?"expired":"rejected");throw new IOException("TOOL_NOT_APPROVED");}
@@ -247,7 +245,7 @@ final class HarnessProviderProbe implements AutoCloseable {
       String path=parameters.optString("file_path");
       if(parameters.length()!=1||(!READ_FILE.equals(path)&&!(selectedFile&&SELECTED_FILE.equals(path))))throw new IOException("TOOL_PATH_NOT_ALLOWED");
       if(approvedReads.containsKey(id.toString()))throw new IOException("TOOL_CALL_ID_REUSED");
-      pendingPath=path;awaitReadApproval();approvedReads.put(id.toString(),path);
+      awaitReadApproval(path);approvedReads.put(id.toString(),path);
       status="tool-forwarded";
     }else{
       if("tool_calls".equals(finish)||text.toString().trim().isEmpty())throw new IOException("EMPTY_TOOL_MODE_REPLY");

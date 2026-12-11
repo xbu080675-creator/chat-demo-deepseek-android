@@ -378,3 +378,5 @@
 .taskHistoryEvents { padding:8px 0 0 12px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere; }
 .workspaceBar { display:flex;align-items:center;gap:6px;margin:4px 12px 0;min-width:0;font-size:11px; }
 .workspaceName { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+
+:global(.agent-engine-bar) > span[role=status] { flex:1 1 80px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
