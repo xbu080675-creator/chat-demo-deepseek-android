@@ -317,7 +317,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           }
         }catch(Exception ignored){outputInvalid[0]=true;}
       },"harness-chat-output");reader.setDaemon(true);reader.start();
-      if(!child.waitFor(readTool?480:180,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("CHAT_TIMEOUT");}
+      if(!child.waitFor(readTool?660:180,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("CHAT_TIMEOUT");}
       reader.join(5000);relayThread.join(5000);ensureActive();
       if(reader.isAlive())throw new IOException("SDK_OUTPUT_READER_BUSY");
       if(outputInvalid[0])throw new IOException("SDK_OUTPUT_INVALID");

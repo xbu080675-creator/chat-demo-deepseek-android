@@ -24,19 +24,13 @@ final class HarnessProviderProbe implements AutoCloseable {
   void observeToolState(java.util.function.Consumer<String> observer){toolObserver=observer;}
   synchronized String[] toolSnapshot(){return new String[]{toolState,approvalId,pendingPath,pendingName,"awaiting-approval".equals(toolState)?pendingContent:""};}
   private synchronized void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
-  private final Map<String,String> approvedReads=new LinkedHashMap<>();
+  private final HarnessToolPolicy toolPolicy=new HarnessToolPolicy();
   private volatile String pendingPath="",pendingName="",pendingContent="";
-  private static final String OUTPUT_FILE="chatdemo-output.txt";
-  private boolean writeEnabled;
-  private volatile String approvedWrite;
-  void enableWrite(){writeEnabled=true;}
-  String approvedWrite(){return approvedWrite;}
-  private boolean selectedFile;
-  private static final int MAX_READ_ROUNDS=4;
-  private static final String SELECTED_FILE="chatdemo-selected-input.txt";
-  void enableSelectedFile(){selectedFile=true;}
+  void enableWrite(){toolPolicy.enableWrite();}
+  String approvedWrite(){return toolPolicy.expectedOutput();}
+  void enableSelectedFile(){toolPolicy.enableInput();}
   private Boolean approval;
-  private static final String READ_FILE="chatdemo-runtime-info.txt";
+  private static final int MAX_READ_ROUNDS=HarnessToolPolicy.MAX_ROUNDS;
   synchronized boolean decideRead(String id,String path,boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null||id.isEmpty()||!id.equals(approvalId)||!pendingPath.equals(path))return false;approval=allow;notifyAll();return true;}
   private synchronized void awaitReadApproval(String name,String path,String content)throws Exception{
     pendingName=name;pendingPath=path;pendingContent=content;approvalId=UUID.randomUUID().toString();approval=null;setToolState("awaiting-approval");
@@ -148,25 +142,28 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(search)textBody.put("web_search_options",new JSONObject());
     if(readTool){
       if(requests>0){
-        // Every continuation must contain exactly the previously approved real SDK tool results.
-        org.json.JSONArray msgs=body.optJSONArray("messages");Set<String> seen=new HashSet<>();
+        org.json.JSONArray msgs=body.optJSONArray("messages");Map<String,String> seen=new LinkedHashMap<>();
         if(msgs!=null)for(int i=0;i<msgs.length();i++){
           JSONObject m=msgs.optJSONObject(i);if(m==null||!"tool".equals(m.optString("role")))continue;
-          String id=m.optString("tool_call_id"),path=approvedReads.get(id);
-          String result=m.optString("content","");
-          boolean valid=OUTPUT_FILE.equals(path)?result.contains("Created file")&&result.contains(OUTPUT_FILE):result.contains(READ_FILE.equals(path)?"CHATDEMO_RUNTIME_INFO":"CHATDEMO_SELECTED_INPUT");
-          if(path==null||!seen.add(id)||!valid)throw new IOException("INVALID_TOOL_RESULT");
+          String id=m.optString("tool_call_id");
+          if(!(m.opt("content") instanceof String)||seen.put(id,m.getString("content"))!=null)throw new IOException("INVALID_TOOL_RESULT");
         }
-        if(!seen.equals(approvedReads.keySet())||!"running".equals(toolState))throw new IOException("SDK_READ_RESULT_MISSING");
-        setToolState("result-received");
+        if(!"running".equals(toolState))throw new IOException("SDK_TOOL_RESULT_MISSING");
+        toolPolicy.verifyResults(seen);setToolState("result-received");
       }
-      if(requests<MAX_READ_ROUNDS-1){
+      Set<String> names=toolPolicy.offeredTools();
+      if(requests<MAX_READ_ROUNDS-1&&!names.isEmpty()){
         org.json.JSONArray offered=body.optJSONArray("tools"),allowed=new org.json.JSONArray();
+        Set<String> seen=new HashSet<>();
         if(offered!=null)for(int i=0;i<offered.length();i++){
           JSONObject t=offered.optJSONObject(i),fn=t==null?null:t.optJSONObject("function");
-          if(fn!=null&&"function".equals(t.optString("type"))&&("read".equals(fn.optString("name"))||writeEnabled&&approvedWrite==null&&"write".equals(fn.optString("name"))))allowed.put(t);
+          String name=fn==null?"":fn.optString("name");
+          if(fn!=null&&"function".equals(t.optString("type"))&&names.contains(name)){
+            if(!seen.add(name))throw new IOException("SDK_DUPLICATE_TOOL");
+            allowed.put(t);
+          }
         }
-        if(allowed.length()!=(writeEnabled&&approvedWrite==null?2:1))throw new IOException("SDK_WORKSPACE_TOOLS_MISSING");
+        if(!seen.equals(names))throw new IOException("SDK_WORKSPACE_TOOLS_MISSING");
         textBody.put("tools",allowed).put("parallel_tool_calls",false);
       }
     }
@@ -247,18 +244,10 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(!done||finish.isEmpty())throw new IOException("INCOMPLETE_TOOL_STREAM");
     if(tool){
       if(!"tool_calls".equals(finish)||!id.toString().matches("[A-Za-z0-9_-]{1,256}"))throw new IOException("TOOL_NOT_ALLOWED");
-      JSONObject parameters=new JSONObject(args.toString());
-      if(!(parameters.opt("file_path") instanceof String))throw new IOException("TOOL_PATH_NOT_ALLOWED");
-      String path=parameters.getString("file_path"),content="";
-      boolean writing="write".contentEquals(name);
-      if(writing){
-        if(!writeEnabled||approvedWrite!=null||!OUTPUT_FILE.equals(path)||parameters.length()!=2||!(parameters.opt("content") instanceof String))throw new IOException("TOOL_WRITE_NOT_ALLOWED");
-        content=parameters.getString("content");
-        if(content.indexOf(0)>=0||content.getBytes(StandardCharsets.UTF_8).length>16384||!StandardCharsets.UTF_8.newEncoder().canEncode(content))throw new IOException("TOOL_WRITE_LIMIT");
-      }else if(!"read".contentEquals(name)||parameters.length()!=1||(!READ_FILE.equals(path)&&!(selectedFile&&SELECTED_FILE.equals(path))))throw new IOException("TOOL_PATH_NOT_ALLOWED");
-      if(approvedReads.containsKey(id.toString()))throw new IOException("TOOL_CALL_ID_REUSED");
-      awaitReadApproval(name.toString(),path,content);approvedReads.put(id.toString(),path);
-      if(writing)approvedWrite=content;
+      JSONObject parameters=new JSONObject(args.toString());Map<String,Object> input=new LinkedHashMap<>();
+      for(Iterator<String> keys=parameters.keys();keys.hasNext();){String k=keys.next();input.put(k,parameters.get(k));}
+      HarnessToolPolicy.Action action=toolPolicy.validate(id.toString(),name.toString(),input);
+      awaitReadApproval(action.name,action.path,action.preview);toolPolicy.approve(action);
       status="tool-forwarded";
     }else{
       if("tool_calls".equals(finish)||text.toString().trim().isEmpty())throw new IOException("EMPTY_TOOL_MODE_REPLY");
@@ -302,7 +291,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     }
   }
   void serve(){
-    long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(readTool?470:150);
+    long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(readTool?650:150);
     try{
       while(!closed&&!finished&&requests<(readTool?MAX_READ_ROUNDS:1)&&System.nanoTime()<deadline){
         try(Socket socket=server.accept()){
