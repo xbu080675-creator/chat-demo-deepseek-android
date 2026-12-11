@@ -171,3 +171,5 @@ public class ChatDemoBarsPlugin extends Plugin {
 (java / 'RuntimeFiles.java').write_text((Path(__file__).parent / 'RuntimeFiles.java').read_text())
 
 (java / 'ChatDemoVaultPlugin.java').write_text((Path(__file__).parent / 'ChatDemoVaultPlugin.java').read_text())
+
+(java / 'HarnessApiRelay.java').write_text((Path(__file__).parent / 'HarnessApiRelay.java').read_text())
