@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { forgetHarnessSessions } from '../harness/chat.js'
+import { clearWorkspaceSession,finishWorkspaceTurn } from '../harness/workspaceSession.js'
 import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
@@ -432,6 +433,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     unsavedSessions.clear()
     pendingFiles.clear()
     clearAllDrafts()
+    clearWorkspaceSession()
     set({
       ready: true,
       initError: false,
@@ -525,6 +527,7 @@ const removeSessionData = async (id: string): Promise<boolean> => {
     unsavedSessions.delete(id)
     pendingFiles.delete(id)
     clearDraft(id)
+    clearWorkspaceSession(id)
     set((state) => ({
       sessions: state.sessions.filter((session) => session.id !== id),
       sessionCache: Object.fromEntries(
@@ -599,6 +602,7 @@ export const sendMessage = (targetSessionId: string | null, readTool=false, work
   if (!current) {
     return false
   }
+  finishWorkspaceTurn(targetSessionId,sessionId)
   const history = getVisibleMessages(current)
   const question: UserMessage = {
     id: createId(),

@@ -52,6 +52,7 @@ export type ThemePreference = 'light' | 'dark' | 'system'
 export type ApiProfile = { id: string; name: string; provider: Provider; apiKey: string | null; modelIds: string[] }
 
 type Settings = {
+  harnessWorkspaceEnabled: boolean
   chatEngine: 'direct' | 'harness'
   profiles: ApiProfile[]
   activeProfileId: string
@@ -68,6 +69,7 @@ type Settings = {
 }
 
 const KEYS = {
+  harnessWorkspaceEnabled: 'chat-demo:harness-workspace-enabled',
   chatEngine: 'chat-demo:chat-engine',
   apiKey: 'chat-demo:api-key',
   apiProfiles: 'chat-demo:api-profile-state-v1',
@@ -195,6 +197,7 @@ export function usesSystemKeyVault(): boolean { return androidPlatform() }
 
 export const useSettings = create<Settings>(() => ({
   ...initialApiState(),
+  harnessWorkspaceEnabled: read(KEYS.harnessWorkspaceEnabled)==='true',
   chatEngine: androidPlatform() && read(KEYS.chatEngine) === 'harness' ? 'harness' : 'direct',
   locale: initialLocale(),
   location: initialLocation(),
@@ -259,6 +262,11 @@ export const setApiKey = (apiKey: string | null) => {
   const active = currentProfileSnapshot()
   const changed = apiKey !== active.apiKey
   return replaceActiveProfile({ ...active, apiKey, modelIds: changed ? [] : active.modelIds }, false)
+}
+
+export const setHarnessWorkspaceEnabled = (enabled:boolean) => {
+  write(KEYS.harnessWorkspaceEnabled,enabled?'true':'false')
+  useSettings.setState({harnessWorkspaceEnabled:enabled})
 }
 
 export const setChatEngine = (engine: 'direct' | 'harness') => {

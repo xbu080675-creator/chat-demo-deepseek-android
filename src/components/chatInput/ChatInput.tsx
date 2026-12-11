@@ -7,10 +7,11 @@ import {
   IconStopFill16,
   IconThinkOutline14,
 } from '../base/icons.js'
-import { setSearch, setThinking, setChatEngine, usesSystemKeyVault, useSettings, reasoningModeFor, searchModeFor } from '../../services/settings.js'
+import { setSearch, setThinking, setChatEngine, setHarnessWorkspaceEnabled, usesSystemKeyVault, useSettings, reasoningModeFor, searchModeFor } from '../../services/settings.js'
 import { HarnessTaskHistory } from './HarnessTaskHistory.js'
 import { Modal } from '../base/Modal.js'
 import { HarnessExtensionsPanel } from './HarnessExtensions.js'
+import { EMPTY_WORKSPACE,useWorkspaceSessions,getWorkspaceSession,updateWorkspaceSession,clearWorkspaceSession,discardTransientWorkspaceSelections } from '../../services/harness/workspaceSession.js'
 import { shellCommands, type HarnessExtensions } from '../../services/harness/extensions.js'
 import { readWorkspaceText, type WorkspaceText } from '../../services/harness/workspaceInput.js'
 import { readHarnessPlatform, answerHarnessReadTool, type HarnessPlatformInfo } from '../../services/harness/platform.js'
@@ -66,11 +67,14 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const engine=useSettings(s=>s.chatEngine)
   const allStreaming=useChatStore(s=>Object.keys(s.streaming).length>0)
   const [harness,setHarness]=useState<HarnessPlatformInfo|null>(null)
-  const [readTool,setReadTool]=useState(false)
-  const [writeTool,setWriteTool]=useState(false)
+  const readTool=useSettings(s=>s.harnessWorkspaceEnabled)
+  const selected=useWorkspaceSessions(s=>s.sessions.get(sessionId)??EMPTY_WORKSPACE)
+  const {writeTool,extensions,workspaceText}=selected
+  const setReadTool=setHarnessWorkspaceEnabled
+  const setWriteTool=(value:boolean)=>updateWorkspaceSession(sessionId,{writeTool:value})
+  const setExtensions=(value:HarnessExtensions|((old:HarnessExtensions)=>HarnessExtensions))=>updateWorkspaceSession(sessionId,{extensions:typeof value==='function'?value(getWorkspaceSession(sessionId).extensions):value})
+  const setWorkspaceText=(value:WorkspaceText|null)=>updateWorkspaceSession(sessionId,{workspaceText:value})
   const [workspaceOpen,setWorkspaceOpen]=useState(false)
-  const [extensions,setExtensions]=useState<HarnessExtensions>({})
-  const [workspaceText,setWorkspaceText]=useState<WorkspaceText|null>(null)
   const [workspaceReading,setWorkspaceReading]=useState(false)
   const workspacePicker=useRef<HTMLInputElement>(null)
   const workspaceEpoch=useRef(0)
@@ -84,7 +88,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const nativeTools = engine==='direct'&&provider.mode === 'deepseek'
   const zh = useSettings((state) => state.locale === 'zh-CN')
   const canReadTool=android&&engine==='harness'&&provider.mode==='openai'&&provider.deliveryMode!=='buffered'&&!thinking&&!search
-  useEffect(()=>{if(!canReadTool){setExtensions({});setWorkspaceOpen(false);setReadTool(false);setWriteTool(false);workspaceEpoch.current++;setWorkspaceReading(false);setWorkspaceText(null)}},[canReadTool])
+  useEffect(()=>{if(!canReadTool){setWorkspaceOpen(false);workspaceEpoch.current++;setWorkspaceReading(false);discardTransientWorkspaceSelections(sessionId)}},[canReadTool,sessionId])
+  useEffect(()=>{if(!readTool){setWorkspaceOpen(false);workspaceEpoch.current++;setWorkspaceReading(false)}},[readTool])
   const selectWorkspace=async(file:File)=>{
     const epoch=++workspaceEpoch.current;setWorkspaceReading(true);setWorkspaceText(null)
     try{const value=await readWorkspaceText(file);if(epoch===workspaceEpoch.current)setWorkspaceText(value)}
@@ -183,20 +188,18 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     if (
       (sessionId !== null && useEditState.getState()?.sessionId === sessionId) ||
       useChatStore.getState().importingHistory ||
-      voice.status !== 'idle' || workspaceReading || (workspaceText!==null&&(!readTool||!canReadTool)) ||
+      voice.status !== 'idle' || workspaceReading ||
       !prepareDraftMessage(getDraft(sessionId), useUploads.getState().tasks)
     ) {
       return
     }
     // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
-    if (!ensureApiKey() || !sendMessage(sessionId,readTool&&canReadTool,workspaceText?.text,readTool&&canReadTool&&writeTool,readTool&&canReadTool?Object.fromEntries(Object.entries(extensions).filter(([,v])=>v!==undefined)) as HarnessExtensions:undefined)) {
+    if (!ensureApiKey() || !sendMessage(sessionId,readTool&&canReadTool,readTool&&canReadTool?workspaceText?.text:undefined,readTool&&canReadTool&&writeTool,readTool&&canReadTool?Object.fromEntries(Object.entries(extensions).filter(([,v])=>v!==undefined)) as HarnessExtensions:undefined)) {
       return
     }
-    setExtensions({})
+    // A successful send consumes only per-turn secrets/actions in the chat store.
+    // The workspace switch and conversation-local read selections stay active.
     setWorkspaceOpen(false)
-    setReadTool(false)
-    setWriteTool(false)
-    clearWorkspace()
     stopReadAloud()
     if (isMobile) {
       textareaRef.current?.blur()
@@ -224,12 +227,13 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             setChatEngine('harness')
           }}>{engine==='harness'?'Harness ↔':zh?'普通聊天 ↔':'Direct ↔'}</button>
         <span role="status">{engine==='harness'?(currentHarness?.chatState==='running'?(zh?'正在生成':'Generating'):currentHarness?.sessionKind==='resumed'?(zh?'SDK 会话已恢复':'SDK session resumed'):currentHarness?.sessionKind==='created'?(zh?'SDK 会话已创建':'SDK session created'):(zh?'Harness Agent · 受限工具':'Harness Agent · limited tools')):(zh?'直接 API':'Direct API')}</span>
-        {canReadTool&&!allStreaming&&!importingHistory?<button type="button" className="agent-engine-pill" aria-pressed={readTool} onClick={()=>setWorkspaceOpen(true)}>{readTool?(zh?'工作区已启用':'Workspace on'):(zh?'工作区':'Workspace')}</button>:null}
+        {canReadTool&&!allStreaming&&!importingHistory?<button type="button" className="agent-engine-pill" aria-pressed={readTool} onClick={()=>setWorkspaceOpen(true)}>{readTool?(zh?'工作区已启用':'Workspace on'):(zh?'工作区已关闭':'Workspace off')}</button>:null}
+        {android&&engine==='harness'&&readTool&&!canReadTool?<small role="status">{zh?'工作区暂不可用（开关保留）':'Workspace paused (setting retained)'}</small>:null}
         {engine==='harness'&&sessionId!==null?<HarnessTaskHistory key={sessionId} conversationId={sessionId} zh={zh}/>:null}
       </div>:null}
       {engine==='harness'&&toolState&&toolLabels[toolState]&&currentHarness?.chatState==='running'?<div className="agent-tool-card" role="status"><strong>{currentHarness?.toolName&& !['read','write','edit'].includes(currentHarness.toolName)?currentHarness.toolName:currentHarness?.toolName==='edit'?'edit':currentHarness?.toolName==='write'?'write':'read'} · {currentHarness?.toolName&& !['read','write','edit'].includes(currentHarness.toolName)?currentHarness.toolPath:currentHarness?.toolName==='edit'?(zh?'修改生成文件':'Edit generated file'):currentHarness?.toolName==='write'?(zh?'生成文本文件':'Generate text file'):currentHarness?.toolPath==='chatdemo-selected-input.txt'?(zh?'已选文本文件':'Selected text file'):currentHarness?.toolPath?.startsWith('documents/')?currentHarness.toolPath:currentHarness?.toolPath==='chatdemo-device-info.txt'?(zh?'设备显示信息':'Device display information'):currentHarness?.toolPath==='chatdemo-knowledge.txt'?(zh?'知识库片段':'Knowledge excerpts'):currentHarness?.toolPath==='chatdemo-output.txt'?(zh?'生成文件':'Generated file'):(zh?'运行环境信息':'Runtime information')}</strong><small>{toolLabels[toolState][zh?0:1]}</small>{toolState==='awaiting-approval'&&currentHarness?.chatState==='running'?<><small>{currentHarness?.toolName==='web_search'?(zh?'向 DeepSeek 官方搜索服务发送下列查询，可能产生独立 API 费用。':'Send this exact query to the official DeepSeek search service; separate API charges may apply.'):currentHarness?.toolName==='web_fetch'?(zh?'允许读取此明确选定的网页，内容将发送给当前模型。':'Fetch this explicitly selected page and send content to the current model.'):currentHarness?.toolName==='glob'||currentHarness?.toolName==='grep'||currentHarness?.toolPath?.startsWith('documents/')?(zh?'在本轮选定文档中执行以下搜索或读取，结果将发送给模型。':'Search or read only selected documents; results go to the model.'):currentHarness?.toolName?.startsWith('mcp__localdata__')?(zh?'允许内置本地 MCP 处理下列数据，结果发送给当前模型。':'Process these arguments in the built-in local MCP; results go to the current model.'):currentHarness?.toolName?.startsWith('mcp__')?(zh?'允许将下列参数发送到所选外部 MCP 服务。':'Send the following arguments to the selected external MCP service.'):currentHarness?.toolName==='skill'?(zh?'允许加载所选 Skill 的完整指令并发送给模型。':'Load the selected skill instructions into the model context.'):currentHarness?.toolName==='bash'?(zh?'通过上游沙箱运行下列明确选定的命令；结果会发送给模型。':'Run the explicitly selected command through the upstream sandbox; results go to the model.'):currentHarness?.toolPath==='chatdemo-device-info.txt'?(zh?'读取明确采集的设备显示信息，并发送给模型。':'Read explicitly collected device display information and send it to the model.'):currentHarness?.toolPath==='chatdemo-knowledge.txt'?(zh?'读取本轮检索的知识库片段，发送给模型。':'Read the selected knowledge excerpts and send them to the model.'):currentHarness?.toolName==='edit'?(zh?'仅修改本轮生成的文件。下方是修改后的完整内容，不会覆盖导入文件。':'Edit only the generated file for this turn. The full resulting text is below. Imported files are unchanged.'):currentHarness?.toolName==='write'?(zh?'将下列完整文本写入新的临时文件，不修改原文件。完成后可在任务记录查看或另存为。':'Create a new temporary file with the full text below. Original files are not modified. View or save the result from task history.'):currentHarness?.toolPath==='chatdemo-selected-input.txt'?(zh?'读取你本轮主动选择的文本副本；允许后文件内容会发送给当前模型 API。':'Read a copy of the text you explicitly selected this turn; approval sends its content to the current model API.'):currentHarness?.toolPath==='chatdemo-output.txt'?(zh?'读取本轮生成文件；允许后发送结果给当前模型 API。':'Read this turn’s generated file and send the result to the model API after approval.'):(zh?'读取本轮临时运行环境文件，包含 Node 版本、平台及架构；允许后结果会发送给当前模型 API。':'Read this turn’s temporary runtime file (Node version, platform, architecture); approval sends the result to the model API.')}</small>{(currentHarness?.toolName==='write'||currentHarness?.toolName==='edit'||currentHarness?.toolName==='bash'||currentHarness?.toolName==='web_search'||currentHarness?.toolName==='glob'||currentHarness?.toolName==='grep'||currentHarness?.toolPath?.startsWith('documents/')||currentHarness?.toolName?.startsWith('mcp__'))?<pre className={styles.toolPreview}>{currentHarness.toolPreview??''}</pre>:null}<div><button type="button" disabled={approvalBusy} onClick={()=>void approve(false)}>{zh?'拒绝':'Reject'}</button><button type="button" disabled={approvalBusy} onClick={()=>void approve(true)}>{zh?'允许一次':'Allow once'}</button></div></>:null}</div>:null}
-      {workspaceOpen&&canReadTool&&!allStreaming?<Modal title={zh?'本轮工作区与权限':'Workspace and permissions'} closable onClose={()=>setWorkspaceOpen(false)} mainClassName={styles.workspacePanel}>
-        <label className={styles.workspaceOption}><input type="checkbox" checked={readTool} onChange={e=>{const enabled=e.currentTarget.checked;if(!enabled){clearWorkspace();setWriteTool(false);setExtensions({})}setReadTool(enabled)}}/><span><strong>{zh?'启用工作区工具':'Enable workspace tools'}</strong><small>{zh?'本轮工具预算可选择4或8次，模型请求上限多一次，可能产生费用。每次操作仍需要批准。':'Choose 4 or 8 tool calls plus one final model request; charges may apply. Each action still requires approval.'}</small></span></label>
+      {workspaceOpen&&canReadTool&&!allStreaming?<Modal title={zh?'工作区与权限':'Workspace and permissions'} closable onClose={()=>setWorkspaceOpen(false)} mainClassName={styles.workspacePanel}>
+        <label className={styles.workspaceOption}><input type="checkbox" checked={readTool} onChange={e=>{const enabled=e.currentTarget.checked;if(!enabled){clearWorkspace();clearWorkspaceSession()}setReadTool(enabled)}}/><span><strong>{zh?'启用工作区工具':'Enable workspace tools'}</strong><small>{zh?'开关持续生效，直到手动关闭；每轮最多4或8次工具调用，每次操作仍需要批准。':'Stays enabled until turned off. Choose 4 or 8 calls per turn; each action requires approval.'}</small></span></label>
         {readTool?<><label className={styles.workspaceOption}><input type="checkbox" checked={writeTool} onChange={e=>{if(e.currentTarget.checked&&extensions.shellCommand&&!shellCommands.some(c=>c===extensions.shellCommand)){showToast(zh?'自定义 Shell 仅支持只读工作区':'Custom Shell requires read-only workspace');return}setWriteTool(e.currentTarget.checked);if(!e.currentTarget.checked)setExtensions(prev=>({...prev,outputSeed:undefined}))}}/><span><strong>{zh?'允许生成与修改产物':'Allow creating and editing output'}</strong><small>{zh?'仅限本轮独立文本产物；不修改手机上的原文件。':'Only this turn’s independent text output; original files are unchanged.'}</small></span></label>
         <div className={styles.workspaceOption}><span><strong>{zh?'导入文本副本':'Import a text copy'}</strong><small>{zh?'UTF-8，最多 8 KiB。每次读取仍需批准。':'UTF-8, up to 8 KiB. Each read still requires approval.'}</small>{workspaceText?<span className={styles.workspaceName} title={workspaceText.name}>{workspaceText.name}</span>:null}</span><button type="button" className="agent-engine-pill" disabled={workspaceReading} onClick={()=>workspacePicker.current?.click()}>{workspaceReading?(zh?'读取中':'Reading'):(zh?'选择':'Choose')}</button>{workspaceText?<button type="button" className="agent-engine-pill" onClick={clearWorkspace} aria-label={zh?'移除文件':'Remove file'}>×</button>:null}</div>
         <input type="file" hidden ref={workspacePicker} accept=".txt,.md,.csv,.json,.log,.py,.js,.ts,.yaml,.yml,text/*,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void selectWorkspace(file)}}/></>:null}

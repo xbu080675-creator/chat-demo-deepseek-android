@@ -40,7 +40,7 @@ export function HarnessExtensionsPanel({zh,query,shellVerified,value,onChange}:{
       <select aria-label={zh?'工具调用上限':'Tool call limit'} value={value.maxCalls??4} onChange={e=>onChange({...value,maxCalls:e.currentTarget.value==='8'?8:4})}><option value="4">4</option><option value="8">8</option></select>
     </details>
     <details><summary>{zh?'多文件工作区':'Multi-file workspace'}</summary>
-      <small>{zh?'保存 UTF-8 文档副本，按任务选择最多8个文件（每个64 KiB、总计256 KiB）。Agent 可在所选目录 glob/grep 和分页读取，不修改原件。':'Store UTF-8 copies; select up to 8 files per task (64 KiB each, 256 KiB total). Agent can glob, grep and page through selected files; originals are unchanged.'}</small>
+      <small>{zh?'保存 UTF-8 文档副本；当前会话保留选中的最多8个文件（每个64 KiB、总计256 KiB）。Agent 可在所选目录 glob/grep 和分页读取，不修改原件。':'Store UTF-8 copies; select up to 8 files per task (64 KiB each, 256 KiB total). Agent can glob, grep and page through selected files; originals are unchanged.'}</small>
       <label>{zh?'导入文档':'Import document'}<input type="file" disabled={busy} accept=".txt,.md,.csv,.json,.log,.py,.js,.ts,.yaml,.yml,text/*" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void add(f,'document')}}/></label>
       {entries.filter(e=>e.kind==='document').map(e=><div className={styles.extensionRow} key={e.id}><input type="checkbox" aria-label={e.name} checked={documentIds.includes(e.id)} onChange={()=>toggleDocument(e.id)}/><span title={e.name}>{e.name}</span><button type="button" onClick={()=>remove(e)}>{zh?'删除':'Delete'}</button></div>)}
       <small>{zh?'已选':'Selected'} {documentIds.length}/8</small>
