@@ -6,12 +6,11 @@ import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 let home, harness
 try {
-  let raw = ''
+  const chunks=[];let size=0
   for await (const chunk of process.stdin) {
-    raw += chunk.toString('utf8')
-    if (raw.length > 262144) throw Error('INPUT_LIMIT')
+    size+=chunk.length;if(size>1048576)throw Error('INPUT_LIMIT');chunks.push(chunk)
   }
-  const {port, token, model, protocol, prompt} = JSON.parse(raw)
+  const {port, token, model, protocol, prompt} = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   const chat=prompt!==undefined
   if(chat&&(typeof prompt!=='string'||!prompt.trim()||Buffer.byteLength(prompt)>131072))throw Error('INPUT_LIMIT')
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[A-Za-z0-9_-]{43}$/.test(token) ||
