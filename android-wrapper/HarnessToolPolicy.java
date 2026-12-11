@@ -20,6 +20,14 @@ final class HarnessToolPolicy {
   static final String KNOWLEDGE="chatdemo-knowledge.txt", DEVICE="chatdemo-device-info.txt";
   static final Set<String> SHELL_COMMANDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("pwd","node --version","python3 --version","python3 -c 'print(\"Hello, World!\")'","node -e 'console.log(\"Hello, World!\")'")));
   private boolean input,write,knowledge,device;
+  private int maxCalls=MAX_CALLS;
+  private final Set<String> documents=new LinkedHashSet<>();
+  void setMaxCalls(int value)throws IOException{if(value!=4&&value!=8)throw new IOException("TOOL_BUDGET_INVALID");maxCalls=value;}
+  int maxRounds(){return maxCalls+1;}
+  void enableDocuments(Collection<String> names)throws IOException{
+    if(names.isEmpty()||names.size()>8)throw new IOException("DOCUMENT_LIMIT");
+    for(String name:names)if(!name.matches("doc-[A-Za-z0-9_-]{1,100}\\.txt")||!documents.add("documents/"+name))throw new IOException("DOCUMENT_INVALID");
+  }
   void enableDevice(){device=true;}
   private String skillName,shellCommand,mcpUrl;
   private final Set<String> mcpNames=new LinkedHashSet<>();
@@ -39,8 +47,9 @@ final class HarnessToolPolicy {
   String expectedOutput(){return expectedOutput;}
   Set<String> offeredTools(){
     Set<String> names=new LinkedHashSet<>();
-    if(approved.size()>=MAX_CALLS)return names;
+    if(approved.size()>=maxCalls)return names;
     names.add("read");
+    if(!documents.isEmpty()){names.add("glob");names.add("grep");}
     if(write)names.add(expectedOutput==null?"write":"edit");
     if(skillName!=null)names.add("skill");
     if(shellCommand!=null)names.add("bash");
@@ -71,8 +80,24 @@ final class HarnessToolPolicy {
       String preview=args.toString();if(preview.getBytes(StandardCharsets.UTF_8).length>8192)throw new IOException("MCP_ARGUMENT_LIMIT");
       return new Action(id,name,mcpUrl,preview,null);
     }
+    if("glob".equals(name)||"grep".equals(name)){
+      String path=string(args,"path"),pattern=string(args,"pattern");
+      if(!"documents".equals(path)||pattern.isEmpty()||pattern.length()>256||pattern.indexOf(0)>=0)throw new IOException("DOCUMENT_SEARCH_SCOPE");
+      if("glob".equals(name)){
+        if(args.size()!=2||!pattern.matches("[A-Za-z0-9_.*?\\-]{1,128}")||pattern.contains("..")||pattern.startsWith("-"))throw new IOException("DOCUMENT_GLOB_INVALID");
+      }else if(args.size()!=2&&!(args.size()==3&&"*.txt".equals(args.get("include"))))throw new IOException("DOCUMENT_GREP_INVALID");
+      return new Action(id,name,path,pattern,null);
+    }
     String path=string(args,"file_path");
     if("read".equals(name)){
+      if(documents.contains(path)){
+        for(String key:args.keySet())if(!Arrays.asList("file_path","offset","limit").contains(key))throw new IOException("DOCUMENT_READ_INVALID");
+        for(String key:Arrays.asList("offset","limit"))if(args.containsKey(key)){
+          Object value=args.get(key);if(!(value instanceof Number))throw new IOException("DOCUMENT_READ_INVALID");double n=((Number)value).doubleValue();
+          if(!Double.isFinite(n)||n!=Math.floor(n)||n<1||n>("offset".equals(key)?100000:200))throw new IOException("DOCUMENT_READ_INVALID");
+        }
+        return new Action(id,name,path,args.toString(),null);
+      }
       if(args.size()!=1||!(RUNTIME.equals(path)||input&&INPUT.equals(path)||knowledge&&KNOWLEDGE.equals(path)||device&&DEVICE.equals(path)||expectedOutput!=null&&OUTPUT.equals(path)))
         throw new IOException("TOOL_PATH_NOT_ALLOWED");
       return new Action(id,name,path,"",null);
@@ -94,7 +119,7 @@ final class HarnessToolPolicy {
     return new Action(id,name,path,next,next);
   }
   void approve(Action action)throws IOException{
-    if(approved.size()>=MAX_CALLS||approved.containsKey(action.id))throw new IOException("TOOL_NOT_ALLOWED");
+    if(approved.size()>=maxCalls||approved.containsKey(action.id))throw new IOException("TOOL_NOT_ALLOWED");
     approved.put(action.id,action);
     if(action.nextOutput!=null)expectedOutput=action.nextOutput;
     if("bash".equals(action.name))shellCommand=null;
@@ -107,7 +132,9 @@ final class HarnessToolPolicy {
       String previous=results.get(id);
       if(previous!=null&&!previous.equals(text))throw new IOException("SDK_TOOL_RESULT_CHANGED");
       boolean valid;
-      if("skill".equals(a.name))valid=text.contains("<skill_content")&&text.length()<=65536;
+      if("glob".equals(a.name)||"grep".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
+      else if(documents.contains(a.path))valid=text.contains("/"+a.path+"</path>")&&text.contains("<type>file</type>");
+      else if("skill".equals(a.name))valid=text.contains("<skill_content")&&text.length()<=65536;
       else if("bash".equals(a.name)||mcpNames.contains(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
       else if(KNOWLEDGE.equals(a.path))valid=text.contains("CHATDEMO_KNOWLEDGE");
       else if(DEVICE.equals(a.path))valid=text.contains("CHATDEMO_DEVICE_INFO");

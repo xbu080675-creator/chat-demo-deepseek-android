@@ -24,7 +24,7 @@ export async function* streamHarnessChat(route:HarnessChatRoute,signal:AbortSign
   const cancel=()=>{void native.cancelChat({requestId}).catch(()=>{})}
   let complete=false
   let received='',thought=''
-  const deadline=Date.now()+(route.readTool?680000:200000)
+  const deadline=Date.now()+(route.readTool?(route.extensions?.maxCalls===8?1340000:680000):200000)
   signal.addEventListener('abort',cancel,{once:true})
   try{
     throwIfAborted(signal)

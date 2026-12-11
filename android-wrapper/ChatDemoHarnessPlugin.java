@@ -135,8 +135,19 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private static org.json.JSONObject validateExtensions(org.json.JSONObject input,boolean readTool)throws Exception{
     if(input==null)return new org.json.JSONObject();
     if(!readTool&&input.length()>0)throw new IOException("EXTENSION_DISABLED");
-    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools"));
+    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools","maxCalls","documents"));
     for(Iterator<String> keys=input.keys();keys.hasNext();)if(!allowed.contains(keys.next()))throw new IOException("EXTENSION_CONFIG_INVALID");
+    if(input.has("maxCalls")){Object budget=input.get("maxCalls");if(!(budget instanceof Number)||(((Number)budget).doubleValue()!=4&&((Number)budget).doubleValue()!=8))throw new IOException("TOOL_BUDGET_INVALID");}
+    if(input.has("documents")){
+      org.json.JSONArray docs=input.getJSONArray("documents");Set<String> seen=new HashSet<>();int total=0;
+      if(docs.length()<1||docs.length()>8)throw new IOException("DOCUMENT_LIMIT");
+      for(int i=0;i<docs.length();i++){
+        org.json.JSONObject doc=docs.getJSONObject(i);
+        if(doc.length()!=3||!(doc.opt("alias") instanceof String)||!(doc.opt("title") instanceof String)||!(doc.opt("text") instanceof String))throw new IOException("DOCUMENT_INVALID");
+        String alias=doc.getString("alias"),title=doc.getString("title"),text=doc.getString("text");int bytes=text.getBytes(StandardCharsets.UTF_8).length;
+        if(!alias.matches("doc-[A-Za-z0-9_-]{1,100}\\.txt")||!seen.add(alias)||title.isEmpty()||title.length()>160||title.indexOf(0)>=0||title.contains("\n")||title.contains("\r")||text.indexOf(0)>=0||bytes<1||bytes>65536||(total+=bytes)>262144)throw new IOException("DOCUMENT_INVALID");
+      }
+    }
     for(String key:new String[]{"knowledgeText","deviceText","skillText"})if(input.has(key)){
       Object value=input.get(key);if(!(value instanceof String)||((String)value).trim().isEmpty()||((String)value).indexOf(0)>=0||((String)value).getBytes(StandardCharsets.UTF_8).length>8192)throw new IOException("EXTENSION_TEXT_INVALID");
     }
@@ -343,7 +354,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           }
         }catch(Exception ignored){outputInvalid[0]=true;}
       },"harness-chat-output");reader.setDaemon(true);reader.start();
-      if(!child.waitFor(readTool?660:180,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("CHAT_TIMEOUT");}
+      if(!child.waitFor(readTool?(extensions.optInt("maxCalls",4)==8?1320:660):180,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("CHAT_TIMEOUT");}
       reader.join(5000);relayThread.join(5000);ensureActive();
       if(reader.isAlive())throw new IOException("SDK_OUTPUT_READER_BUSY");
       if(outputInvalid[0])throw new IOException("SDK_OUTPUT_INVALID");

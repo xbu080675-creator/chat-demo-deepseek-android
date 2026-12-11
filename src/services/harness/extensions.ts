@@ -1,6 +1,7 @@
 /** User-selected extension capabilities are snapshotted per turn, never granted by a model. */
-export type HarnessExtensions={skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
-export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'skill';skillName?:string}
+export type WorkspaceDocument={alias:string;title:string;text:string}
+export type HarnessExtensions={maxCalls?:4|8;documents?:WorkspaceDocument[];skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
+export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'skill'|'document';skillName?:string}
 export const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`] as const
 const KEY='chatdemo.harness.library.v1'
 const bytes=(v:string)=>new TextEncoder().encode(v).length
@@ -14,7 +15,7 @@ export function validateLibrary(value:unknown):LibraryEntry[]{
   if(!Array.isArray(value)||value.length>24)throw Error('LIBRARY_LIMIT')
   const ids=new Set<string>()
   return value.map(v=>{
-    if(!v||typeof v.id!=='string'||! /^[A-Za-z0-9_-]{1,100}$/.test(v.id)||ids.has(v.id)||typeof v.name!=='string'||v.name.length>160||typeof v.text!=='string'||!v.text.trim()||v.text.includes('\u0000')||bytes(v.text)>8192||!['skill','knowledge'].includes(v.kind))throw Error('LIBRARY_INVALID')
+    if(!v||typeof v.id!=='string'||! /^[A-Za-z0-9_-]{1,100}$/.test(v.id)||ids.has(v.id)||typeof v.name!=='string'||v.name.length>160||typeof v.text!=='string'||!v.text.trim()||v.text.includes('\u0000')||bytes(v.text)>(v.kind==='document'?65536:8192)||!['skill','knowledge','document'].includes(v.kind))throw Error('LIBRARY_INVALID')
     ids.add(v.id)
     return {id:v.id,name:v.name,text:v.text,kind:v.kind,...(v.kind==='skill'?{skillName:parseSkillName(v.text)}:{})}
   })
@@ -62,3 +63,33 @@ export async function readDeviceDisplay():Promise<string>{
   return 'Backend: Shizuku\nService UID: '+v.serviceUid+'\n'+v.displaySize+'\n'+v.displayDensity
 }
 export async function openDeviceDeveloperOptions():Promise<void>{const bridge=deviceBridge();if(!bridge?.openDeveloperOptions)throw Error('DEVICE_UNAVAILABLE');await bridge.openDeveloperOptions()}
+
+export function selectedDocuments(entries:LibraryEntry[],ids:string[]):WorkspaceDocument[]{
+  if(ids.length>8||new Set(ids).size!==ids.length)throw Error('DOCUMENT_LIMIT')
+  let total=0
+  return ids.map(id=>{
+    const e=entries.find(x=>x.id===id&&x.kind==='document')
+    if(!e||(total+=bytes(e.text))>262144)throw Error('DOCUMENT_LIMIT')
+    return {alias:'doc-'+e.id+'.txt',title:e.name.replace(/[\r\n\u0000]/g,' '),text:e.text}
+  })
+}
+export async function readDocumentFile(file:Pick<File,'name'|'size'|'arrayBuffer'>):Promise<{name:string;text:string}>{
+  if(file.size<1||file.size>65536)throw Error('DOCUMENT_LIMIT')
+  const data=await file.arrayBuffer()
+  if(data.byteLength!==file.size||data.byteLength>65536)throw Error('DOCUMENT_LIMIT')
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(data)
+  if(!text.trim()||text.includes('\u0000'))throw Error('DOCUMENT_INVALID')
+  return {name:file.name.slice(0,160),text}
+}
+export type McpPreset={name:string;url:string;tools:string[]}
+const MCP_KEY='chatdemo.harness.mcp-presets.v1'
+export function loadMcpPresets():McpPreset[]{
+  const raw=localStorage.getItem(MCP_KEY);if(!raw)return []
+  const data:unknown=JSON.parse(raw);if(!Array.isArray(data)||data.length>12)throw Error('MCP_PRESET_INVALID')
+  return data.map(v=>{if(!v||typeof v.name!=='string'||!v.name.trim()||v.name.length>80||typeof v.url!=='string'||!Array.isArray(v.tools)||v.tools.some((t:unknown)=>typeof t!=='string'))throw Error('MCP_PRESET_INVALID');const cfg=mcpConfig(v.url,v.tools.join(','));return {name:v.name,url:cfg.mcpUrl!,tools:cfg.mcpTools!}})
+}
+export function saveMcpPresets(presets:McpPreset[]):void{
+  if(presets.length>12)throw Error('MCP_PRESET_LIMIT')
+  const safe=presets.map(v=>{if(!v.name.trim()||v.name.length>80)throw Error('MCP_PRESET_INVALID');const cfg=mcpConfig(v.url,v.tools.join(','));return {name:v.name.trim(),url:cfg.mcpUrl!,tools:cfg.mcpTools!}})
+  localStorage.setItem(MCP_KEY,JSON.stringify(safe))
+}

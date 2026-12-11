@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
+import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
 import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
 import styles from './ChatInput.module.css'
 export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;query:string;value:HarnessExtensions;onChange:(v:HarnessExtensions)=>void}){
@@ -9,16 +9,31 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
   const [tools,setTools]=useState(value.mcpTools?.join(', ')??'')
   const [busy,setBusy]=useState(false)
   const [deviceBusy,setDeviceBusy]=useState(false)
+  const [presets,setPresets]=useState<McpPreset[]>(()=>{try{return loadMcpPresets()}catch{return []}})
+  const [presetName,setPresetName]=useState('')
+  const documentIds=(value.documents??[]).map(d=>d.alias.slice(4,-4))
+  const toggleDocument=(id:string)=>{try{const ids=documentIds.includes(id)?documentIds.filter(x=>x!==id):[...documentIds,id];onChange({...value,documents:ids.length?selectedDocuments(entries,ids):undefined});setError('')}catch{setError(zh?'最多选8个文档，总计256 KiB。':'Select up to 8 documents, 256 KiB total.')}}
+  const savePreset=()=>{try{const cfg=mcpConfig(url,tools);const next=[...presets.filter(x=>x.name!==presetName.trim()),{name:presetName.trim(),url:cfg.mcpUrl!,tools:cfg.mcpTools!}];saveMcpPresets(next);setPresets(next);setError('')}catch{setError(zh?'服务配置无效或已达保存上限。':'Invalid preset or limit reached.')}}
   const update=(next:LibraryEntry[])=>{saveLibrary(next);setEntries(next)}
   const add=async(file:File,kind:LibraryEntry['kind'])=>{
     if(busy)return;setBusy(true);setError('')
-    try{const data=await readWorkspaceText(file),entry:LibraryEntry={...data,id:crypto.randomUUID(),kind,...(kind==='skill'?{skillName:parseSkillName(data.text)}:{})};update([...entries,entry])}
+    try{const data=await (kind==='document'?readDocumentFile(file):readWorkspaceText(file)),entry:LibraryEntry={...data,id:crypto.randomUUID(),kind,...(kind==='skill'?{skillName:parseSkillName(data.text)}:{})};update([...entries,entry])}
     catch{setError(zh?'导入失败：检查 UTF-8、8 KiB 上限、24 项库容量及 Skill frontmatter。':'Import failed: check UTF-8, 8 KiB limit, 24-item library and skill frontmatter.')}
     finally{setBusy(false)}
   }
-  const remove=(entry:LibraryEntry)=>{try{update(entries.filter(e=>e.id!==entry.id));onChange({...value,skillName:undefined,skillText:undefined,knowledgeText:undefined})}catch{setError(zh?'删除失败':'Delete failed')}}
+  const remove=(entry:LibraryEntry)=>{try{update(entries.filter(e=>e.id!==entry.id));onChange({...value,skillName:undefined,skillText:undefined,knowledgeText:undefined,documents:value.documents?.filter(d=>d.alias!=='doc-'+entry.id+'.txt').length?value.documents.filter(d=>d.alias!=='doc-'+entry.id+'.txt'):undefined})}catch{setError(zh?'删除失败':'Delete failed')}}
   const search=()=>{const text=retrieveKnowledge(entries,query);onChange({...value,knowledgeText:text||undefined});setError(text?'':zh?'当前输入未匹配知识库，请先输入任务关键词。':'No matches for the current prompt; enter task keywords first.')}
   return <section className={styles.extensionPanel}>
+    <details><summary>{zh?'工具预算':'Tool budget'}</summary>
+      <small>{zh?'本轮最多执行所选次数的工具调用，模型请求上限多一次。每次仍需批准。':'Selected maximum tool calls, plus one final model request. Every action still requires approval.'}</small>
+      <select aria-label={zh?'工具调用上限':'Tool call limit'} value={value.maxCalls??4} onChange={e=>onChange({...value,maxCalls:e.currentTarget.value==='8'?8:4})}><option value="4">4</option><option value="8">8</option></select>
+    </details>
+    <details><summary>{zh?'多文件工作区':'Multi-file workspace'}</summary>
+      <small>{zh?'保存 UTF-8 文档副本，按任务选择最多8个文件（每个64 KiB、总计256 KiB）。Agent 可在所选目录 glob/grep 和分页读取，不修改原件。':'Store UTF-8 copies; select up to 8 files per task (64 KiB each, 256 KiB total). Agent can glob, grep and page through selected files; originals are unchanged.'}</small>
+      <label>{zh?'导入文档':'Import document'}<input type="file" disabled={busy} accept=".txt,.md,.csv,.json,.log,.py,.js,.ts,.yaml,.yml,text/*" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void add(f,'document')}}/></label>
+      {entries.filter(e=>e.kind==='document').map(e=><div className={styles.extensionRow} key={e.id}><input type="checkbox" aria-label={e.name} checked={documentIds.includes(e.id)} onChange={()=>toggleDocument(e.id)}/><span title={e.name}>{e.name}</span><button type="button" onClick={()=>remove(e)}>{zh?'删除':'Delete'}</button></div>)}
+      <small>{zh?'已选':'Selected'} {documentIds.length}/8</small>
+    </details>
     <details><summary>{zh?'Skills · 本地技能':'Skills · Local library'}</summary>
       <small>{zh?'导入标准 SKILL.md，明确选用后交给上游 Skills 加载器。文件仅存本机应用数据。':'Import SKILL.md and select a skill for the upstream loader. Stored in local app data.'}</small>
       <label>{zh?'导入技能':'Import skill'}<input type="file" disabled={busy} accept=".md,text/markdown,text/plain" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void add(f,'skill')}}/></label>
@@ -36,6 +51,9 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
       <small>{zh?'上游 MCP Manager 连接用户指定的 HTTPS 服务；填写允许的工具原名。每次调用展示参数并单独审批。暂不支持认证、stdio 或自动安装。':'Upstream MCP Manager connects to your HTTPS server. Specify allowed raw tool names. Each call requires approval. No authentication, stdio or automatic installation yet.'}</small>
       <input aria-label="MCP URL" placeholder="https://example.com/mcp" value={url} onChange={e=>setUrl(e.currentTarget.value)}/>
       <input aria-label={zh?'允许的 MCP 工具':'Allowed MCP tools'} placeholder="search, lookup" value={tools} onChange={e=>setTools(e.currentTarget.value)}/>
+      <input aria-label={zh?"服务配置名称":"Preset name"} placeholder={zh?"配置名称":"Preset name"} value={presetName} onChange={e=>setPresetName(e.currentTarget.value)}/>
+      <button type="button" onClick={savePreset}>{zh?"保存配置":"Save preset"}</button>
+      {presets.map(p=><div className={styles.extensionRow} key={p.name}><span>{p.name}</span><button type="button" onClick={()=>{setUrl(p.url);setTools(p.tools.join(", "));setPresetName(p.name)}}>{zh?"载入":"Load"}</button><button type="button" onClick={()=>{try{const next=presets.filter(x=>x.name!==p.name);saveMcpPresets(next);setPresets(next)}catch{setError(zh?"删除失败":"Delete failed")}}}>{zh?"删除":"Delete"}</button></div>)}
       <button type="button" onClick={()=>{try{onChange({...value,...mcpConfig(url,tools)});setError('')}catch{setError(zh?'MCP 地址或工具名称无效':'Invalid MCP URL or tool names')}}}>{zh?'本轮连接':'Connect this turn'}</button>
       {value.mcpUrl?<div className={styles.extensionRow}><span>{value.mcpUrl}</span><button type="button" onClick={()=>onChange({...value,mcpUrl:undefined,mcpTools:undefined})}>{zh?'取消连接':'Deselect'}</button></div>:null}
     </details>

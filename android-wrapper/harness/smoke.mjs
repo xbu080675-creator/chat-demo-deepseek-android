@@ -58,10 +58,21 @@ const server = createServer(async (req,res) => {
         assert.ok(skill&&JSON.stringify(skill.content).includes('MOBILE_SKILL_INSTRUCTIONS'),'actual imported skill content')
         data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_knowledge',type:'function',function:{name:'read',arguments:JSON.stringify({file_path:'chatdemo-knowledge.txt'})}}]}));data(chunk({},'tool_calls'))
       }else{
-        assert.equal(extensionFixtureCalls,3)
         const knowledge=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_knowledge')
         assert.ok(knowledge&&JSON.stringify(knowledge.content).includes('MOBILE_KNOWLEDGE_FIXTURE'),'actual local knowledge file content')
-        data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))
+        if(extensionFixtureCalls===3){
+          assert.ok(body.tools.some(t=>t.function?.name==='glob')&&body.tools.some(t=>t.function?.name==='grep'),'actual SDK file search advertised')
+          data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_glob',type:'function',function:{name:'glob',arguments:JSON.stringify({path:'documents',pattern:'*.txt'})}}]}));data(chunk({},'tool_calls'))
+        }else if(extensionFixtureCalls===4){
+          const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_glob');assert.ok(result&&JSON.stringify(result.content).includes('doc-fixture.txt'),'actual document discovery')
+          data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_grep',type:'function',function:{name:'grep',arguments:JSON.stringify({path:'documents',pattern:'MOBILE_DOC_NEEDLE'})}}]}));data(chunk({},'tool_calls'))
+        }else if(extensionFixtureCalls===5){
+          const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_grep');assert.ok(result&&JSON.stringify(result.content).includes('MOBILE_DOC_NEEDLE'),'actual document search')
+          data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_doc',type:'function',function:{name:'read',arguments:JSON.stringify({file_path:'documents/doc-fixture.txt',offset:2,limit:1})}}]}));data(chunk({},'tool_calls'))
+        }else{
+          assert.equal(extensionFixtureCalls,6);const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_doc');assert.ok(result&&JSON.stringify(result.content).includes('MOBILE_DOC_NEEDLE')&&!JSON.stringify(result.content).includes('FIRST_LINE_ONLY'),'actual document pagination')
+          data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))
+        }
       }
       res.write('data: [DONE]\n\n');res.end();return
     }
@@ -210,10 +221,10 @@ try {
       const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],{stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
       let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),120000)
       child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);code===0?ok(output):fail(Error('SDK extensions fixture failed: '+code+' '+output.slice(-500)))})
-      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,extensions:{skillName:'mobile-fixture',skillText:'---\nname: mobile-fixture\ndescription: Mobile fixture skill\n---\nMOBILE_SKILL_INSTRUCTIONS',knowledgeText:'[Source: fixture.txt | lines 1–1]\nMOBILE_KNOWLEDGE_FIXTURE'},prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Load mobile-fixture and read selected knowledge.'}]})}))
+      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,extensions:{maxCalls:8,documents:[{alias:'doc-fixture.txt',title:'fixture.txt',text:'FIRST_LINE_ONLY\nMOBILE_DOC_NEEDLE\nLAST_LINE_ONLY'}],skillName:'mobile-fixture',skillText:'---\nname: mobile-fixture\ndescription: Mobile fixture skill\n---\nMOBILE_SKILL_INSTRUCTIONS',knowledgeText:'[Source: fixture.txt | lines 1–1]\nMOBILE_KNOWLEDGE_FIXTURE'},prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Load mobile-fixture and read selected knowledge.'}]})}))
     })
-    assert.equal(extensionFixtureCalls,3);assert.match(extensionOutput,/CHATDEMO_REAL_API_PASS/)
-    console.log('actual SDK imported skill -> selected knowledge -> final model response PASS')
+    assert.equal(extensionFixtureCalls,6);assert.match(extensionOutput,/CHATDEMO_REAL_API_PASS/)
+    console.log('actual SDK skill -> knowledge -> glob -> grep -> paginated read PASS')
     for (const transcript of receivedPrompts.slice(4,6)) {
       assert.ok(transcript.includes('中文上下文'))
       assert.ok(transcript.includes('fixture answer'))

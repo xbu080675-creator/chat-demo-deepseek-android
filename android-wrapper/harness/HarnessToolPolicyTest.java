@@ -46,6 +46,17 @@ public final class HarnessToolPolicyTest {
     ext.approve(ext.validate("k","read",args("file_path",HarnessToolPolicy.KNOWLEDGE)));
     ext.approve(ext.validate("m","mcp__mobile__lookup",args("q","x")));
     Map<String,String> extensionResults=new HashMap<>();extensionResults.put("s","<skill_content>test</skill_content>");extensionResults.put("b","v24.22.3");extensionResults.put("k","CHATDEMO_KNOWLEDGE");extensionResults.put("m","remote result");ext.verifyResults(extensionResults);
+    HarnessToolPolicy docs=new HarnessToolPolicy();docs.setMaxCalls(8);check(docs.maxRounds()==9);docs.enableDocuments(Arrays.asList("doc-a.txt","doc-b.txt"));
+    denied(()->docs.validate("bad","glob",args("path","..","pattern","*")));
+    denied(()->docs.validate("bad","glob",args("path","documents","pattern","../*")));
+    denied(()->docs.validate("bad","grep",args("path","documents","pattern","x","include","../*")));
+    denied(()->docs.validate("bad","read",args("file_path","documents/doc-c.txt")));
+    denied(()->docs.validate("bad","read",args("file_path","documents/doc-a.txt","limit",201)));
+    denied(()->docs.validate("bad","write",args("file_path","documents/doc-a.txt","content","x")));
+    docs.approve(docs.validate("g","glob",args("path","documents","pattern","*.txt")));
+    docs.approve(docs.validate("p","grep",args("path","documents","pattern","needle")));
+    docs.approve(docs.validate("r","read",args("file_path","documents/doc-a.txt","offset",2,"limit",20)));
+    Map<String,String> dr=new HashMap<>();dr.put("g","doc-a.txt");dr.put("p","Line 2: needle");dr.put("r","<path>/tmp/workspace/documents/doc-a.txt</path>\n<type>file</type>");docs.verifyResults(dr);
     System.out.println("HarnessToolPolicy: scope, budgets, exact edit preview, repeated result integrity PASS");
   }
 }
