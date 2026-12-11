@@ -9,9 +9,11 @@ try {
   let raw = ''
   for await (const chunk of process.stdin) {
     raw += chunk.toString('utf8')
-    if (raw.length > 16384) throw Error('INPUT_LIMIT')
+    if (raw.length > 262144) throw Error('INPUT_LIMIT')
   }
-  const {port, token, model, protocol} = JSON.parse(raw)
+  const {port, token, model, protocol, prompt} = JSON.parse(raw)
+  const chat=prompt!==undefined
+  if(chat&&(typeof prompt!=='string'||!prompt.trim()||Buffer.byteLength(prompt)>131072))throw Error('INPUT_LIMIT')
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[A-Za-z0-9_-]{43}$/.test(token) ||
       typeof model !== 'string' || !model || model.length > 256 ||
       !['openai-completions','anthropic-messages'].includes(protocol)) throw Error('INVALID_CONFIG')
@@ -25,10 +27,10 @@ try {
   const suffix = protocol === 'anthropic-messages' ? '/anthropic' : '/openai/v1'
   await writeFile(patch,JSON.stringify([{id:'llm-pi-ai',config:{providers:{
     [provider]:{displayName:'Native one-request relay',apiKeyEnv:'CHATDEMO_RELAY_TOKEN',api:protocol,
-      baseURL:'http://127.0.0.1:'+port+suffix,models:[{id:model,input:['text'],contextWindow:8192,maxTokens:128}]}
+      baseURL:'http://127.0.0.1:'+port+suffix,models:[{id:model,input:['text'],contextWindow:8192,maxTokens:chat?2048:128}]}
   }}}]),{mode:0o600})
   harness = new DeepSeekHarness({profile:'sdk',dshHome,processCwd:cwd,cwd,patches:[patch],provider,model,
-    maxTokens:64,approvalRequests:true,onUserQuestion:async()=>({cancelled:true}),
+    maxTokens:chat?2048:64,approvalRequests:true,onUserQuestion:async()=>({cancelled:true}),
     initializeTimeoutMs:45000,requestTimeoutMs:110000,shutdownTimeoutMs:10000,
     env:{PATH:process.env.PATH,HOME:dshHome,TMPDIR:home,LANG:'C.UTF-8',DSH_TELEMETRY_DISABLED:'1',CHATDEMO_RELAY_TOKEN:token}})
   harness.client.start()
@@ -37,9 +39,13 @@ try {
     throw Error('Unexpected SDK request')
   })
   await harness.start()
-  const result = await harness.run('Reply with a short plain text greeting only. Do not use any tools.')
+  const result = await harness.run(chat?'Respond to the following conversation and its final user message as text only. Do not use tools or execute commands.\n'+prompt:'Reply with a short plain text greeting only. Do not use any tools.')
   if (typeof result.finalResponse !== 'string' || !result.finalResponse.trim()) throw Error('EMPTY_RESPONSE')
   await harness.close(); harness=undefined
+  if(chat){
+    if(Buffer.byteLength(result.finalResponse)>524288)throw Error('OUTPUT_LIMIT')
+    console.log('CHATDEMO_CHAT_RESULT '+Buffer.from(result.finalResponse,'utf8').toString('base64'))
+  }
   console.log('CHATDEMO_REAL_API_PASS')
 } catch {
   console.log('CHATDEMO_REAL_API_FAIL')
