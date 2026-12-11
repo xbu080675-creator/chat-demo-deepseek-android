@@ -107,7 +107,7 @@ final class HarnessMcpRelay implements AutoCloseable {
       if("DELETE".equals(first[0])){session="";ready=false;reply(out,204,new byte[0],false);return;}
       if("notifications/initialized".equals(method)){ready=true;reply(out,202,new byte[0],true);return;}
       JSONObject result=response(remote,id);
-      if("initialize".equals(method)&&result.has("result")){version=result.getJSONObject("result").getString("protocolVersion");if(!Arrays.asList("2024-11-05","2025-03-26","2025-06-18","2025-11-25").contains(version))throw new IOException("MCP_VERSION");initialized=true;}
+      if("initialize".equals(method)&&result.has("result")){version=result.getJSONObject("result").getString("protocolVersion");if(!Arrays.asList("2024-11-05","2025-03-26","2025-06-18","2025-11-25","2026-07-28").contains(version))throw new IOException("MCP_VERSION");initialized=true;}
       reply(out,200,result.toString().getBytes(StandardCharsets.UTF_8),true);
     }finally{call=null;}
   }

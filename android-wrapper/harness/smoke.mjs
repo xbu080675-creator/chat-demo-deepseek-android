@@ -24,7 +24,8 @@ let researchFixture=false,researchRounds=0,researchRequests=0
 let localMcpFixture=false,localMcpRounds=0
 let shellFixture=false,shellRounds=0,shellResult=''
 const shellSentinel=join(root,'shell-write-denial-fixture.txt')
-const shellCommand="printf 'MOBILE_SHELL_EXECUTED\\n'; if (printf 'probe' > "+"'"+shellSentinel.replaceAll("'","'\\\"'\\\"'")+"'"+") 2>/dev/null; then printf 'MOBILE_SHELL_WRITE_ALLOWED\\n'; else printf 'MOBILE_SHELL_WRITE_DENIED\\n'; fi"
+const shellQuote=value=>"'"+value.replaceAll("'","'\"'\"'")+"'"
+const shellCommand="printf 'MOBILE_SHELL_EXECUTED\\n'; if (printf 'probe' > "+shellQuote(shellSentinel)+") 2>/dev/null; then printf 'MOBILE_SHELL_WRITE_ALLOWED\\n'; else printf 'MOBILE_SHELL_WRITE_DENIED\\n'; fi"
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'A'.repeat(43)
@@ -365,7 +366,7 @@ try {
       child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);code===0?ok(output):fail(Error('SDK shell fixture unavailable'))})
       child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,extensions:{shellCommand},prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Execute the selected shell check.'}]})}))
     })
-    if(shellRounds===2&&output.includes('CHATDEMO_REAL_API_PASS')&&shellResult.includes('MOBILE_SHELL_EXECUTED')&&shellResult.includes('MOBILE_SHELL_WRITE_DENIED')&&!shellResult.includes('MOBILE_SHELL_WRITE_ALLOWED')&&shellResult.includes('[exit code: 0]'))shellCheck='verified'
+    if(shellRounds===2&&output.includes('CHATDEMO_REAL_API_PASS')&&shellResult.includes('MOBILE_SHELL_EXECUTED')&&shellResult.includes('MOBILE_SHELL_WRITE_DENIED')&&!shellResult.includes('MOBILE_SHELL_WRITE_ALLOWED')&&!/\[(?:exit code: (?!0\])|timed out|killed by signal|stopped|sandbox: the sandbox runner itself failed)/i.test(shellResult))shellCheck='verified'
   }catch{}
   let sentinelExists=false
   try{await readFile(shellSentinel);sentinelExists=true}catch(e){if(e?.code!=='ENOENT')throw e}

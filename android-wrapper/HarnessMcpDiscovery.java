@@ -98,7 +98,7 @@ final class HarnessMcpDiscovery {
     try{
       JSONObject init=call("initialize",new JSONObject().put("protocolVersion",version).put("capabilities",new JSONObject()).put("clientInfo",new JSONObject().put("name","ChatDemo Android").put("version","1")));
       version=init.optString("protocolVersion");
-      if(!Arrays.asList("2024-11-05","2025-03-26","2025-06-18","2025-11-25").contains(version))throw new IOException("MCP_PROTOCOL_VERSION");
+      if(!Arrays.asList("2024-11-05","2025-03-26","2025-06-18","2025-11-25","2026-07-28").contains(version))throw new IOException("MCP_PROTOCOL_VERSION");
       initialized();
       JSONArray tools=new JSONArray();Set<String> names=new HashSet<>(),cursors=new HashSet<>();String cursor="";
       for(int page=0;page<MAX_PAGES;page++){
