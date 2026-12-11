@@ -113,6 +113,20 @@ try {
       console.log(protocol+': isolated one-shot probe fixture PASS')
     }
     assert.deepEqual(calls,['openai','anthropic','openai','anthropic'])
+    for(const protocol of ['openai-completions','anthropic-messages']){
+      const output=await new Promise((ok,fail)=>{
+        const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],
+          {stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
+        let text='';const timeout=setTimeout(()=>child.kill('SIGKILL'),120000)
+        child.stdout.on('data',chunk=>{if(text.length<1048576)text+=chunk.toString('utf8')})
+        child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timeout);code===0?ok(text):fail(Error('SDK chat fixture failed: '+code))})
+        child.stdin.end(JSON.stringify({port,token:key,model,protocol,prompt:JSON.stringify([{role:'user',content:'fixture first'},{role:'assistant',content:'fixture answer'},{role:'user',content:'Return the fixed marker.'}])}))
+      })
+      assert.match(output,/CHATDEMO_CHAT_RESULT /)
+      assert.equal(Buffer.from(output.match(/CHATDEMO_CHAT_RESULT ([A-Za-z0-9+/=]+)/)[1],'base64').toString('utf8'),marker)
+      console.log(protocol+': real SDK chat input / final result PASS')
+    }
+    assert.deepEqual(calls,['openai','anthropic','openai','anthropic','openai','anthropic'])
   }
 } finally {
   await new Promise(ok=>{server.close(ok);server.closeAllConnections()})
