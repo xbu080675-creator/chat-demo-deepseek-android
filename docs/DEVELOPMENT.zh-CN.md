@@ -245,6 +245,7 @@ schema 1 pack.json + PNG sprite sheets，包含 id/name/author/license/source/pi
 用户明确将角色卡生态安排在 Harness 功能完善后。目标兼容酒馆 Character Card V2/V3（PNG/JSON）、世界书、预设、正则、独立记忆、上下文优先级和预算、角色/会话隔离、导入导出。传统角色卡默认不具备工具权限；角色可声明期望使用的 Skills/MCP/工作区，但实际能力必须经过用户授权，不能通过角色设定越过系统审批。大肥鱼不是角色卡、不能被角色导入覆盖。完整兼容范围和格式测试在实现前核对上游规范，当前没有宣称实现。
 
 ### 12.1 酒馆与 Harness 的可选协作（用户明确要求）
+参考 DSH Go 的 [Companion 设计](https://github.com/ccch1mneyyy/dsh-Go/blob/main/docs/design/companion.md) 与 [酒馆使用说明](https://github.com/ccch1mneyyy/dsh-Go/blob/main/docs/guide/zh/13-tavern.md) 中伙伴工作、独立酒馆的产品思路；实现前核对具体上游版本及许可，自行实现桥接，不复制 AGPL 实现或专属素材。酒馆角色与任务执行可选择各自的模型/API 档案，不强制共享；角色主动反馈频率与额外模型请求须可控。
 - 独立运行：普通角色扮演不依赖 Harness；Harness 工作站不要求选择角色卡。不能把酒馆做成 Agent 的附属皮肤，也不能将两个系统做成互斥、无法协作的模式。
 - 角色主动委托：用户允许时，角色可理解需求、提出或发起 Harness 任务，并根据真实结果继续对话；实际工具调用、预算、工作区和权限由 Harness 执行层管理，角色不能自行提升权限。
 - 角色感知：用户直接发起的 Harness 任务，可按角色/会话授权共享任务摘要、进度、等待审批、完成、失败或取消等真实事件；角色可关心、提醒、解释或继续协助，不假装已执行或已完成。角色发言与真实任务状态分开，默认不传全部工具日志、私密文件或凭据。
