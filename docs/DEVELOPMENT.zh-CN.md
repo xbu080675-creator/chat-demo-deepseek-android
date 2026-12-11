@@ -110,3 +110,6 @@ P2：MCP、Skills、插件、文档/图片适配、角色卡/世界书、记忆�
 
 ### v0.0.30 首次整包 CI 修复
 构建 48661808017：runtime job 成功，完整 ARM64 guest、归档自测、PRoot/loader 编译及原生文件打包步骤成功；Android job 在 Gradle 配置解析失败，app/build.gradle 第61行由 workflow 的双重转义 printf 写入字面量反斜杠+n，未进入 Java 编译或签名。修复提交 8dd8391ed4069968bfe330a66322ff8cca20cd29，改为 shell heredoc 写入多行 Gradle 配置并输出末尾供诊断。版本仍为 0.0.30；未移除运行时或调整固定签名，修复后的 APK 构建与 Android 真机自测尚待验证。
+
+### v0.0.30 第二次 CI 失败与重试
+构建 48696905857 首次尝试：runtime job、原生 PRoot/loader、前端及 Gradle 配置解析均通过；Android job 在 AGP 8.7.2 的 Maven Central 依赖解析阶段遭遇 HTTP 429 Too Many Requests（Kotlin、HttpClient、Dagger 等），尚未完成 Java 编译与签名。2026-12-11 已触发同一 run 的 failed jobs 重试，不修改业务代码、依赖版本、签名或运行时范围。重试结果待 CI 验证。
