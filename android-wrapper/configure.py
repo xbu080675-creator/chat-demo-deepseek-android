@@ -97,6 +97,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ChatDemoBillingPlugin.class);
     registerPlugin(ChatDemoHarnessPlugin.class);
     registerPlugin(ChatDemoDevicePlugin.class);
+    registerPlugin(ChatDemoVaultPlugin.class);
     super.onCreate(savedInstanceState);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
     boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -168,3 +169,6 @@ public class ChatDemoBarsPlugin extends Plugin {
 (java / 'ChatDemoDevicePlugin.java').write_text((Path(__file__).parent / 'ChatDemoDevicePlugin.java').read_text())
 
 (java / 'RuntimeFiles.java').write_text((Path(__file__).parent / 'RuntimeFiles.java').read_text())
+
+for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java']:
+    (java / filename).write_text((Path(__file__).parent / filename).read_text())
