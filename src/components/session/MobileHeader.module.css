@@ -41,3 +41,5 @@
   .title small { font-size:12px; line-height:16px; }
   .title:active,.header > button:not(.title):active { background:var(--dsw-alias-interactive-bg-hover); }
 }
+
+@media(max-width:767px){.header{height:62px;padding:7px 10px;gap:7px;background:transparent;border:0}.header > button:not(.title){width:44px;height:44px;flex:none;border-radius:50%;background:var(--jelly-solid);box-shadow:0 2px 7px rgba(24,36,64,.08);border:0}.header > .title{height:44px;border-radius:999px;background:var(--jelly-solid);box-shadow:0 2px 7px rgba(24,36,64,.05);margin:0;padding:4px 14px;min-width:0;align-items:flex-start;justify-content:center}.title span{font-size:15px;font-weight:600;line-height:18px}.title small{font-size:11px;line-height:15px}.header button[data-glass]{backdrop-filter:none}}

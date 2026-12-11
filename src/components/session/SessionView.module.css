@@ -78,3 +78,5 @@
   .inputContainer { width:100%; max-width:none; padding:0 8px 4px; background:var(--dsw-alias-bg-base); }
   .caveat { padding:3px 0 0; font-size:10px; line-height:13px; }
 }
+
+@media(max-width:767px){.inputContainer{background:transparent;padding:0 10px 4px}.caveat{padding-top:2px;font-size:10px}}

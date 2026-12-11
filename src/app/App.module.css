@@ -71,3 +71,5 @@
 
 /* Native root supplies system/IME safe insets; web layout uses its available bounds. */
 .frame { background: var(--dsw-alias-bg-base); }
+
+@media(max-width:767px){.frame{background:linear-gradient(155deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 13%,var(--jelly-sidebar)),var(--jelly-environment) 65%,var(--dsw-alias-bg-base))}}

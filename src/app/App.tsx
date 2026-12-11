@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { bindOverlayBack } from './overlays.js'
-import { checkForUpdate } from '../services/updates.js'
+import { checkForUpdate,nativeUpdater } from '../services/updates.js'
 import { useTranslate } from '../i18n/index.js'
 import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
@@ -14,6 +14,8 @@ import {
 import { SearchPanel } from '../components/search/SearchPanel.js'
 import { closeSearchPanel } from '../components/search/searchPanelState.js'
 import { SessionView } from '../components/session/SessionView.js'
+import { SessionControls } from '../components/session/SessionControls.js'
+import { closeSessionControls } from '../components/session/sessionControlsState.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
 import { ensureApiKey } from '../components/settings/settingsDialogState.js'
@@ -69,12 +71,13 @@ export const App = () => {
   useEffect(stopReadAloud, [activeId])
   // 移动端选中会话、切换布局后收起抽屉
   useEffect(closeMobileSider, [activeId, isMobile])
+  useEffect(closeSessionControls,[activeId,isMobile])
 
   useEffect(() => {
     void initChat()
     // 首次打开先在设置里输入 API Key
     ensureApiKey()
-    void checkForUpdate().then((update) => {
+    if(!nativeUpdater())void checkForUpdate().then((update) => {
       if (update) showToast(useSettings.getState().locale === 'zh-CN' ? `发现新版本 v${update.version} · 请在设置中检查更新` : `New version v${update.version} · Check settings`)
     }).catch(() => {})
   }, [])
@@ -137,6 +140,7 @@ export const App = () => {
           </div>
         </main>
         <SearchPanel />
+        {isMobile?<SessionControls/>:null}
       </div>
       <SettingsDialog />
       <Toast />

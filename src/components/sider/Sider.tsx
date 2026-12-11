@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOverlayBack, useSwipeDismiss } from '../../app/overlays.js'
 import { useTranslate } from '../../i18n/index.js'
 import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
-import { setSiderCollapsed } from '../../services/settings.js'
+import { setSiderCollapsed,useSettings,usesSystemKeyVault } from '../../services/settings.js'
+import { readHarnessPlatform,type HarnessPlatformInfo } from '../../services/harness/platform.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
 import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
@@ -22,7 +23,15 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const sessions = useChatStore((state) => state.sessions)
   const activeId = useChatStore((state) => state.activeId)
   const [now, setNow] = useState(Date.now)
-  const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
+  const zh=useSettings(s=>s.locale==='zh-CN')
+  const streams=useChatStore(s=>s.streaming)
+  const [query,setQuery]=useState(''),[filter,setFilter]=useState<'all'|'running'|'approval'>('all')
+  const [runtime,setRuntime]=useState<HarnessPlatformInfo|null>(null)
+  const android=usesSystemKeyVault()
+  useEffect(()=>{if(!mobile||!android)return;let live=true;const poll=()=>void readHarnessPlatform().then(v=>{if(live)setRuntime(v)}).catch(()=>{if(live)setRuntime(null)});poll();const id=window.setInterval(poll,1500);return()=>{live=false;clearInterval(id)}},[mobile,android])
+  const waiting=runtime?.chatState==='running'&&runtime.toolState==='awaiting-approval'?runtime.lastConversation:undefined
+  const filtered=useMemo(()=>sessions.filter(s=>s.title.toLowerCase().includes(query.trim().toLowerCase())&&(filter==='all'||filter==='running'&&(Object.hasOwn(streams,s.id)||(runtime?.chatState==='running'&&runtime.lastConversation===s.id))||filter==='approval'&&s.id===waiting)),[sessions,query,filter,streams,runtime,waiting])
+  const groups = useMemo(() => groupSessions(filtered, now, t), [filtered, now, t])
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
 
@@ -75,8 +84,10 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         </span>
         {t('newChat')}
       </button>
+      {mobile?<><input type="search" className={styles.search} placeholder={zh?'搜索对话…':'Search conversations…'} aria-label={zh?'搜索对话':'Search conversations'} value={query} onChange={e=>setQuery(e.currentTarget.value)}/><div className={styles.filters}>{(['all','running','approval'] as const).map(f=><button key={f} type="button" aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f==='all'?(zh?'全部':'All'):f==='running'?(zh?'运行中':'Running'):(zh?'待确认':'Approval')}</button>)}</div></>:null}
       <div className={styles.listWrap}>
         <div className={styles.list}>
+          {groups.length===0?<p className={styles.empty}>{zh?'没有匹配的对话':'No matching conversations'}</p>:null}
           {groups.map((group) => (
             <div key={group.key} className={styles.section}>
               <div className={styles.sectionHeader}>{group.label}</div>
@@ -93,6 +104,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         </div>
       </div>
       <div className={styles.bottom}>
+        {mobile&&android?<button type="button" className={styles.host} onClick={()=>{closeMobileSider();openSettings('harness')}}><strong>{zh?'本机':'Local'}</strong><small>{runtime?.chatState==='running'?(zh?'运行中':'Running'):runtime?.runtimeState==='smoke-passed'?(zh?'就绪':'Ready'):(zh?'引擎详情':'Engine details')}</small></button>:null}
         <button type="button" className={styles.settings} onClick={() => openSettings('general')}>
           <span className={styles.settingsIcon}>
             <IconSettingsOutline16 />
