@@ -68,8 +68,8 @@ export function HarnessSettings() {
         <option value="harness" disabled={plan.status!=='preview'||!hasKey||stage!=='smoke-passed'}>{zh?'Harness Agent（受限工具）':'Harness Agent (limited tools)'}</option>
       </select>
     </label>
-    <small>{zh?'Harness 模式使用现有聊天历史与 SSE；实验支持已配置模型推理、OpenAI 原生联网搜索、真实用量。输入区可显式选择受限工作区工具（仅 OpenAI SSE，关闭思考/搜索）：最多四次工具调用，支持本轮选取的 UTF-8 文本副本及可选生成、修改独立文本文件，每次批准；任意文件、设备工具、多轮 Agent 检索、通用附件、续写和 JSON 兼容模式尚未开放；不会自动回退普通聊天。':'Harness uses existing chat history and SSE. Experimental configured reasoning, OpenAI native web search and reported usage. The composer offers bounded workspace tools (OpenAI SSE only, reasoning/search off): up to four approved calls, including a selected UTF-8 text copy and optional creation and editing of new text output. Arbitrary files, device tools, multi-step search, general attachments, prefill and JSON responses are not enabled. No automatic fallback.'}</small>
-    <small>{zh ? '运行状态：' : 'Runtime: '}{stageLabel} · {zh ? '设备工具禁用' : 'Device tools disabled'}</small>
+    <small>{zh?'Harness 使用真实 SDK。受限工具支持本地多文件、生成与编辑、Skills、MCP、知识库、联网检索及用户采集的设备信息；每次审批，4或8次预算。Shell 需要设备离线预检；不自动回退普通聊天。':'Harness uses the real SDK. Bounded tools include documents, output editing, Skills, MCP, knowledge retrieval, web research and user-collected device diagnostics; every call approved, 4 or 8 call budget. Shell requires device preflight. No automatic fallback.'}</small>
+    <small>{zh ? '运行状态：' : 'Runtime: '}{stageLabel} · {zh?'设备诊断须独立授权':'Device diagnostics require separate authorization'}</small>
     <small>{zh ? '上游候选版本：0.2.3-alpha.4 · Node 24.22.3' : 'Pinned candidate: 0.2.3-alpha.4 · Node 24.22.3'}</small>
     <button type="button" disabled={checking} onClick={async () => {
       setChecking(true); setPlatform(null); setPlatformStatus('')
@@ -82,6 +82,7 @@ export function HarnessSettings() {
     }}>{checking ? (zh ? '检查中…' : 'Checking…') : (zh ? '检查 Harness 运行环境' : 'Check Harness runtime environment')}</button>
     {platformStatus ? <small role="status">{platformStatus}</small> : null}
     {platform ? <>
+      <small>{zh?'Shell 离线预检：':'Shell offline preflight: '}{platform.shellCheck==='verified'?(zh?'固定命令执行及只读写入拒绝通过（非完整隔离）':'Fixed command executed; write denied (not full isolation)'):platform.shellCheck==='unsafe'?(zh?'检测到写入未被阻止，已禁用':'Write not blocked; disabled'):platform.shellCheck==='unavailable'?(zh?'沙箱不可用，已禁用':'Sandbox unavailable; disabled'):(zh?'尚未验证':'Not verified')}</small>
       <small>Android SDK {platform.sdkInt} · ABI {platform.abis.join(', ')}</small>
       {typeof platform.availableBytes === 'number' ? <small>{zh ? '应用所在分区可用空间：' : 'Available app-volume space: '}{(platform.availableBytes / 1073741824).toFixed(2)} GiB</small> : null}
       {platform.bundled ? <>

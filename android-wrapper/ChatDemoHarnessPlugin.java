@@ -36,6 +36,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile boolean running, cancelled;
   private volatile Process process;
   private volatile String result = "not-tested";
+  private volatile String shellCheck="not-tested";
   private volatile String providerStatus="not-tested", providerDetail="";
   private volatile HarnessProviderProbe relay;
   private final Object chatLock=new Object();
@@ -201,8 +202,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     boolean writeTool=Boolean.TRUE.equals(call.getBoolean("writeTool",false));
     if(writeTool&&(!readTool||conversation.isEmpty())){CHECK_ACTIVE.set(false);call.reject("TOOL_WRITE_NOT_ALLOWED");return;}
     final org.json.JSONObject extensions;
-    try{extensions=validateExtensions(call.getObject("extensions"),readTool);if(extensions.has("outputSeed")&&!writeTool)throw new IOException("OUTPUT_SEED_INVALID");if(writeTool&&extensions.has("shellCommand")&&!HarnessToolPolicy.SHELL_COMMANDS.contains(extensions.getString("shellCommand")))throw new IOException("CUSTOM_SHELL_READ_ONLY");}
-    catch(Exception e){CHECK_ACTIVE.set(false);call.reject("EXTENSION_CONFIG_INVALID");return;}
+    try{extensions=validateExtensions(call.getObject("extensions"),readTool);if(extensions.has("shellCommand")&&!"verified".equals(shellCheck))throw new IOException("SHELL_PREFLIGHT_REQUIRED");if(extensions.has("outputSeed")&&!writeTool)throw new IOException("OUTPUT_SEED_INVALID");if(writeTool&&extensions.has("shellCommand")&&!HarnessToolPolicy.SHELL_COMMANDS.contains(extensions.getString("shellCommand")))throw new IOException("CUSTOM_SHELL_READ_ONLY");}
+    catch(Exception e){CHECK_ACTIVE.set(false);call.reject("SHELL_PREFLIGHT_REQUIRED".equals(e.getMessage())?"SHELL_PREFLIGHT_REQUIRED":"EXTENSION_CONFIG_INVALID");return;}
     String workspaceText=call.getString("workspaceText");
     if(workspaceText!=null&&(!readTool||workspaceText.trim().isEmpty()||workspaceText.indexOf(0)>=0||workspaceText.getBytes(StandardCharsets.UTF_8).length>8192)){CHECK_ACTIVE.set(false);call.reject("WORKSPACE_FILE_INVALID");return;}
     lastToolSnapshot=new String[]{"","","","",""};
@@ -446,7 +447,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   private String receiptIdentity(String id) throws Exception {
     MessageDigest digest=MessageDigest.getInstance("SHA-256");
-    digest.update(("smoke-receipt-v1:"+id+":"+Build.FINGERPRINT).getBytes(StandardCharsets.UTF_8));
+    digest.update(("smoke-receipt-v2:"+id+":"+Build.FINGERPRINT).getBytes(StandardCharsets.UTF_8));
     for(String name:BRIDGE_FILES){
       digest.update(name.getBytes(StandardCharsets.UTF_8));
       try(InputStream in=getContext().getAssets().open("harness/bridge/"+name)){
@@ -465,13 +466,18 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   private boolean hasReceipt(Path root,String id) throws Exception {
     Path receipt=root.getParent().resolve("smoke-receipt");
-    return Files.isRegularFile(receipt,LinkOption.NOFOLLOW_LINKS)&&Files.size(receipt)==64&&
-      new String(Files.readAllBytes(receipt),StandardCharsets.UTF_8).equals(receiptIdentity(id));
+    if(!Files.isRegularFile(receipt,LinkOption.NOFOLLOW_LINKS)||Files.size(receipt)>96)return false;
+    String value=new String(Files.readAllBytes(receipt),StandardCharsets.UTF_8);
+    String prefix=receiptIdentity(id)+":";
+    if(!value.startsWith(prefix))return false;
+    String check=value.substring(prefix.length());
+    if(!Arrays.asList("verified","unavailable","unsafe").contains(check))return false;
+    shellCheck=check;return true;
   }
   private void saveReceipt(Path root,String id) throws Exception {
     android.util.AtomicFile file=new android.util.AtomicFile(root.getParent().resolve("smoke-receipt").toFile());
     FileOutputStream out=file.startWrite();
-    try{out.write(receiptIdentity(id).getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
+    try{out.write((receiptIdentity(id)+":"+shellCheck).getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
     catch(Exception e){file.failWrite(out);throw e;}
   }
   private void clearReceipt(Path root) throws IOException {
@@ -512,7 +518,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("busy", running);
     out.put("completedBytes", done);
     out.put("totalBytes", total);
-    out.put("result", result);
+    out.put("result", result);out.put("shellCheck",shellCheck);
     out.put("detail", detail);
     out.put("providerStatus",providerStatus);
     out.put("providerDetail",providerDetail);
@@ -792,11 +798,11 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       String id=pinnedIdentity();
       Path root=install(); ensureActive();
       if(restore&&hasReceipt(root,id)){phase="smoke-passed";result="both-protocols-passed";return;}
-      clearReceipt(root);phase="starting"; step("prepare-proot","");
+      shellCheck="not-tested";clearReceipt(root);phase="starting"; step("prepare-proot","");
       ProcessBuilder pb=guestProcess(root,"/opt/chatdemo/android-check/smoke.mjs");
       ensureActive(); step("start-native-proot",""); Process child=pb.start(); process=child; if(cancelled) child.destroyForcibly();
       phase="sdk-smoke"; step("run-fixed-sdk-fixture","");
-      final boolean[] markers=new boolean[2];
+      final boolean[] markers=new boolean[2];final String[] shellResult={""};
       final String[] diagnostic={""};
       Thread reader=new Thread(()->{
         try (InputStream in=child.getInputStream()) {
@@ -808,6 +814,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
               String s=new String(line.toByteArray(),StandardCharsets.UTF_8);
               if(s.contains("openai-completions: real upstream SDK / Agent / local SSE round trip PASS")) markers[0]=true;
               if(s.contains("anthropic-messages: real upstream SDK / Agent / local SSE round trip PASS")) markers[1]=true;
+              if(s.matches("CHATDEMO_SHELL_CHECK (verified|unavailable|unsafe)"))shellResult[0]=s.substring("CHATDEMO_SHELL_CHECK ".length());
               if(s.contains("Permission denied")) diagnostic[0]="permission-denied";
               else if(s.contains("Exec format error")) diagnostic[0]="exec-format";
               else if(s.contains("ptrace")) diagnostic[0]="ptrace";
@@ -818,10 +825,11 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         } catch(IOException ignored) {}
       },"harness-smoke-output");
       reader.setDaemon(true); reader.start();
-      if (!child.waitFor(240,TimeUnit.SECONDS)) { child.destroyForcibly(); throw new IOException("SDK smoke timed out"); }
+      if (!child.waitFor(360,TimeUnit.SECONDS)) { child.destroyForcibly(); throw new IOException("SDK smoke timed out"); }
       reader.join(5000); ensureActive();
       require(!reader.isAlive() && child.exitValue()==0 && markers[0] && markers[1],
         "SDK smoke exit "+child.exitValue()+" "+diagnostic[0]+" (OpenAI="+markers[0]+", Anthropic="+markers[1]+")");
+      require(!shellResult[0].isEmpty(),"SDK smoke missing shell diagnostic");shellCheck=shellResult[0];
       saveReceipt(root,id);phase="smoke-passed"; result="both-protocols-passed";
     } catch(Exception e) {
       String failedPhase=phase;

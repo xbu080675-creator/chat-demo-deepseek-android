@@ -10,6 +10,7 @@ export type HarnessPlatformInfo = {
   completedBytes?: number
   totalBytes?: number
   result?: string
+  shellCheck?: "not-tested"|"verified"|"unavailable"|"unsafe"
   detail?: string
   providerStatus?: string
   providerDetail?: string

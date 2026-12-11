@@ -3,7 +3,7 @@ import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shel
 import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
 import { LocalAdbPanel } from './LocalAdbPanel.js'
 import styles from './ChatInput.module.css'
-export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;query:string;value:HarnessExtensions;onChange:(v:HarnessExtensions)=>void}){
+export function HarnessExtensionsPanel({zh,query,shellVerified,value,onChange}:{zh:boolean;query:string;shellVerified:boolean;value:HarnessExtensions;onChange:(v:HarnessExtensions)=>void}){
   const [entries,setEntries]=useState<LibraryEntry[]>(()=>{try{return loadLibrary()}catch{return []}})
   const [error,setError]=useState('')
   const [url,setUrl]=useState(value.mcpUrl??'')
@@ -90,11 +90,14 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
       {value.webUrls?<><small>{value.webUrls.length} {zh?'个已选来源':'selected sources'}</small><button type="button" onClick={()=>onChange({...value,webUrls:undefined})}>{zh?'取消选用':'Deselect'}</button></>:null}
     </details>
     <details><summary>Shell / Python / Node.js</summary>
+      {!shellVerified?<small role="status">{zh?"当前设备尚未通过 Shell 离线预检，请在 Harness 设置中重新检查；其他工具不受影响。":"Shell device preflight has not passed. Rerun the check in Harness settings; other tools are unaffected."}</small>:null}
+      <fieldset disabled={!shellVerified}>
       <small>{zh?'可选预设或用户亲自填写的单条命令；需再次审批。自定义命令只允许只读工作区，上游沙箱不保证隔绝读取及联网，不运行不可信代码。':'Use a preset or an exact user-entered command, with approval. Custom commands require a read-only workspace. Read and network isolation are not guaranteed. Do not run untrusted code.'}</small>
       <select aria-label="Shell command" value={value.shellCommand??''} onChange={e=>onChange({...value,shellCommand:e.currentTarget.value||undefined})}><option value="">{zh?'不启用':'Disabled'}</option>{shellCommands.map(c=><option key={c} value={c}>{c}</option>)}</select>
       <textarea rows={3} aria-label={zh?'自定义 Bash 命令':'Custom Bash command'} value={customShell} onChange={e=>setCustomShell(e.currentTarget.value)} />
       <button type="button" onClick={()=>{try{const command=validateShellCommand(customShell);if(!window.confirm(zh?'只允许这条明确输入的命令，命令会提供给模型；上游沙箱不隔绝读取及联网。确认？':'Approve only this exact command; the model sees it, and the sandbox does not isolate reads or networking. Continue?'))return;onChange({...value,shellCommand:command});setError('')}catch{setError(zh?'命令无效':'Invalid command')}}}>{zh?'选用自定义命令':'Use exact command'}</button>
       {value.shellCommand?<><pre className={styles.toolPreview}>{value.shellCommand}</pre><button type="button" onClick={()=>onChange({...value,shellCommand:undefined})}>{zh?'取消命令':'Deselect command'}</button></>:null}
+      </fieldset>
     </details>
     <details><summary>{zh?'设备 · Shizuku / ADB':'Device · Shizuku / ADB'}</summary>
       <small>{zh?'Shizuku 已授权后可真实读取屏幕尺寸与密度。仅查询，不修改设置；数据选用后仍需 Agent 读取审批。ADB 独立本机配对入口见下方。':'After Shizuku authorization, read actual display size and density. No settings changes. Agent read approval is still required. The local ADB pairing panel is below.'}</small>

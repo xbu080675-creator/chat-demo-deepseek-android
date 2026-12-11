@@ -22,6 +22,9 @@ const receivedPrompts = []
 let readFixture=false,readFixtureCalls=0,extensionFixture=false,extensionFixtureCalls=0,mcpFixture=false,mcpFixtureCalls=0,mcpRemoteCalls=0;
 let researchFixture=false,researchRounds=0,researchRequests=0
 let localMcpFixture=false,localMcpRounds=0
+let shellFixture=false,shellRounds=0,shellResult=''
+const shellSentinel=join(root,'shell-write-denial-fixture.txt')
+const shellCommand="printf 'MOBILE_SHELL_EXECUTED\\n'; if (printf 'probe' > "+"'"+shellSentinel.replaceAll("'","'\\\"'\\\"'")+"'"+") 2>/dev/null; then printf 'MOBILE_SHELL_WRITE_ALLOWED\\n'; else printf 'MOBILE_SHELL_WRITE_DENIED\\n'; fi"
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'A'.repeat(43)
@@ -76,6 +79,20 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'content-type':'text/event-stream'})
     const data = value => res.write('data: '+JSON.stringify(value)+'\n\n')
     const event = value => res.write('event: '+value.type+'\ndata: '+JSON.stringify(value)+'\n\n')
+    if(shellFixture&&openai){
+      const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_shell',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
+      shellRounds++
+      if(shellRounds===1){
+        assert.ok(body.tools.some(t=>t.function?.name==='bash'),'actual SDK bash schema registered')
+        data(chunk({role:'assistant',tool_calls:[{index:0,id:'shell_check',type:'function',function:{name:'bash',arguments:JSON.stringify({command:shellCommand,description:'Check read-only shell confinement'})}}]}));data(chunk({},'tool_calls'))
+      }else{
+        assert.equal(shellRounds,2)
+        const tool=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='shell_check')
+        assert.ok(tool&&typeof tool.content==='string');shellResult=tool.content
+        data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))
+      }
+      res.write('data: [DONE]\n\n');res.end();return
+    }
     if(localMcpFixture&&openai){
       const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_local_mcp',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
       localMcpRounds++
@@ -337,6 +354,26 @@ try {
       assert.ok(transcript.includes('Return the fixed marker.'))
     }
   }
+  // Also run on Android's ordinary offline receipt path (without --verify-probe).
+  // The command touches only a disposable test sentinel, never user data.
+  shellFixture=true
+  let shellCheck='unavailable'
+  try{
+    const output=await new Promise((ok,fail)=>{
+      const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],{stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
+      let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),120000)
+      child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);code===0?ok(output):fail(Error('SDK shell fixture unavailable'))})
+      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,extensions:{shellCommand},prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Execute the selected shell check.'}]})}))
+    })
+    if(shellRounds===2&&output.includes('CHATDEMO_REAL_API_PASS')&&shellResult.includes('MOBILE_SHELL_EXECUTED')&&shellResult.includes('MOBILE_SHELL_WRITE_DENIED')&&!shellResult.includes('MOBILE_SHELL_WRITE_ALLOWED')&&shellResult.includes('[exit code: 0]'))shellCheck='verified'
+  }catch{}
+  let sentinelExists=false
+  try{await readFile(shellSentinel);sentinelExists=true}catch(e){if(e?.code!=='ENOENT')throw e}
+  if(sentinelExists||shellResult.includes('MOBILE_SHELL_WRITE_ALLOWED')){
+    shellCheck='unsafe'
+    if(process.argv.includes('--verify-probe'))throw Error('read-only shell wrote the isolated fixture sentinel')
+  }
+  console.log('CHATDEMO_SHELL_CHECK '+shellCheck)
 } finally {
   await new Promise(ok=>{server.close(ok);server.closeAllConnections()})
   await rm(root,{recursive:true,force:true})
