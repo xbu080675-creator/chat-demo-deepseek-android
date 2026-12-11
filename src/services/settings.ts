@@ -136,12 +136,12 @@ const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide'
 const validModelIds = (value: unknown): string[] => Array.isArray(value)
   ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256))].slice(0, 10000) : []
 
-const initialApiState = () => {
+const initialApiState = (record = read(KEYS.apiProfiles), strict = false) => {
   // One atomic record binds the active ID to its endpoint and credential.
   // Legacy single-provider values are used only before the first profile save.
   const profiles: ApiProfile[] = []
   try {
-    const saved = JSON.parse(read(KEYS.apiProfiles) ?? 'null')
+    const saved = JSON.parse(record ?? 'null')
     if (Array.isArray(saved?.profiles)) for (const item of saved.profiles.slice(0, 100)) {
       if (!item || typeof item.id !== 'string' || !item.id || typeof item.name !== 'string' ||
           profiles.some(p => p.id === item.id)) continue
@@ -150,11 +150,13 @@ const initialApiState = () => {
           apiKey: typeof item.apiKey === 'string' ? item.apiKey : null, modelIds: validModelIds(item.modelIds) })
       } catch { /* ignore malformed profile */ }
     }
+    if (strict && (!Array.isArray(saved?.profiles) || profiles.length !== saved.profiles.length || !profiles.some(p => p.id === saved.activeProfileId))) throw new Error('INVALID_VAULT_RECORD')
     if (profiles.length) {
       const active = profiles.find(p => p.id === saved.activeProfileId) ?? profiles[0]
       return { provider: active.provider, apiKey: active.apiKey, modelIds: active.modelIds, activeProfileId: active.id, profiles }
     }
-  } catch { /* preserve existing single-provider configuration */ }
+  } catch (error) { if (strict) throw error /* preserve existing single-provider configuration on web */ }
+  if (strict) throw new Error('INVALID_VAULT_RECORD')
   let provider = DEFAULT_PROVIDER
   let modelIds: string[] = []
   try { provider = normalizeProvider(JSON.parse(read(KEYS.provider) ?? 'null') ?? DEFAULT_PROVIDER) } catch { /* legacy default */ }
@@ -163,6 +165,31 @@ const initialApiState = () => {
   const active: ApiProfile = { id: 'legacy', name: 'Default API', provider, apiKey, modelIds }
   return { provider, apiKey, modelIds, activeProfileId: active.id, profiles: [active] }
 }
+
+type VaultBridge = {
+  loadProfiles(): Promise<{exists: boolean; record?: string}>
+  storeProfiles(options: {record: string}): Promise<{verified: boolean}>
+}
+function androidPlatform(): boolean {
+  const cap = (typeof window === 'undefined' ? undefined : (window as Window & {Capacitor?: {getPlatform?: () => string; isNativePlatform?: () => boolean}}).Capacitor)
+  return cap?.getPlatform?.() === 'android' || Boolean(cap?.isNativePlatform?.())
+}
+function vaultBridge(): VaultBridge {
+  const cap = (window as Window & {Capacitor?: {Plugins?: {ChatDemoVault?: VaultBridge}}}).Capacitor
+  const bridge = cap?.Plugins?.ChatDemoVault
+  if (!bridge) throw new Error('VAULT_BRIDGE_UNAVAILABLE')
+  return bridge
+}
+let vaultReady = false
+let vaultSaving = false
+let initializingVault: Promise<void> | undefined
+function scrubLegacyRecords() {
+  for (const key of [KEYS.apiProfiles, KEYS.apiKey]) {
+    localStorage.removeItem(key)
+    if (localStorage.getItem(key) !== null) throw new Error('VAULT_MIGRATION_CLEANUP_FAILED')
+  }
+}
+export function usesSystemKeyVault(): boolean { return androidPlatform() }
 
 export const useSettings = create<Settings>(() => ({
   ...initialApiState(),
@@ -174,6 +201,35 @@ export const useSettings = create<Settings>(() => ({
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
 }))
+
+/** Boot barrier: do not render chat or use old plaintext until migration is verified.
+ * Native vault is authoritative after first commit, even if legacy cleanup was interrupted.
+ * On failure no new key is saved in localStorage and no vault is reset. */
+export function initializeApiVault(): Promise<void> {
+  if (!androidPlatform() || vaultReady) return Promise.resolve()
+  if (initializingVault) return initializingVault
+  initializingVault = (async () => {
+    const bridge = vaultBridge()
+    const saved = await bridge.loadProfiles()
+    let state: ReturnType<typeof initialApiState>
+    if (saved.exists) {
+      if (typeof saved.record !== 'string') throw new Error('VAULT_READ_FAILED')
+      state = initialApiState(saved.record, true)
+    } else {
+      const raw = localStorage.getItem(KEYS.apiProfiles)
+      state = initialApiState(raw, raw !== null)
+      const record = JSON.stringify({profiles: state.profiles, activeProfileId: state.activeProfileId})
+      const written = await bridge.storeProfiles({record})
+      if (!written.verified) throw new Error('VAULT_WRITE_FAILED')
+      const check = await bridge.loadProfiles()
+      if (!check.exists || check.record !== record) throw new Error('VAULT_VERIFY_FAILED')
+    }
+    scrubLegacyRecords()
+    vaultReady = true
+    useSettings.setState(state)
+  })().finally(() => { initializingVault = undefined })
+  return initializingVault
+}
 
 export const setLocale = (locale: Locale) => {
   write(KEYS.locale, locale)
@@ -199,7 +255,7 @@ export const setTtsVoice = (ttsVoice: TtsVoice) => {
 export const setApiKey = (apiKey: string | null) => {
   const active = currentProfileSnapshot()
   const changed = apiKey !== active.apiKey
-  replaceActiveProfile({ ...active, apiKey, modelIds: changed ? [] : active.modelIds }, false)
+  return replaceActiveProfile({ ...active, apiKey, modelIds: changed ? [] : active.modelIds }, false)
 }
 
 export const setThinking = (thinking: boolean) => {
@@ -225,12 +281,12 @@ export const setProvider = (value: Provider) => {
   const changed = provider.mode !== previous.mode || provider.baseUrl !== previous.baseUrl
   const resetFeatures = changed || provider.model !== previous.model ||
     reasoningModeFor(provider) !== reasoningModeFor(previous) || searchModeFor(provider) !== searchModeFor(previous)
-  replaceActiveProfile({ ...active, provider, apiKey: changed ? null : active.apiKey,
+  return replaceActiveProfile({ ...active, provider, apiKey: changed ? null : active.apiKey,
     modelIds: changed ? [] : active.modelIds }, resetFeatures)
 }
 
 export const setModelIds = (modelIds: string[]) => {
-  replaceActiveProfile({ ...currentProfileSnapshot(), modelIds: validModelIds(modelIds) }, false)
+  return replaceActiveProfile({ ...currentProfileSnapshot(), modelIds: validModelIds(modelIds) }, false)
 }
 
 const currentProfileSnapshot = (): ApiProfile => {
@@ -242,8 +298,24 @@ const currentProfileSnapshot = (): ApiProfile => {
 const replaceActiveProfile = (profile: ApiProfile, resetFeatures: boolean) =>
   applyApiProfile(profile, useSettings.getState().profiles.map(p => p.id === profile.id ? profile : p), resetFeatures)
 
-const applyApiProfile = (profile: ApiProfile, profiles: ApiProfile[], resetFeatures = true) => {
-  // A failed atomic write must not switch the endpoint or credential in memory.
+const updateApiState = (profile: ApiProfile, profiles: ApiProfile[], resetFeatures: boolean) => {
+  if (resetFeatures) { write(KEYS.search, 'false'); write(KEYS.thinking, 'false') }
+  useSettings.setState({ activeProfileId: profile.id, profiles, provider: profile.provider,
+    apiKey: profile.apiKey, modelIds: profile.modelIds, ...(resetFeatures ? { search: false, thinking: false } : {}) })
+}
+
+const applyApiProfile = (profile: ApiProfile, profiles: ApiProfile[], resetFeatures = true): void | Promise<void> => {
+  if (androidPlatform()) {
+    if (!vaultReady || vaultSaving) throw new Error('Credential vault unavailable or busy / 系统密钥库未就绪或正在保存')
+    vaultSaving = true
+    return (async () => {
+      const record = JSON.stringify({profiles, activeProfileId: profile.id})
+      const result = await vaultBridge().storeProfiles({record})
+      if (!result.verified) throw new Error('Vault save failed / 系统密钥库保存失败')
+      updateApiState(profile, profiles, resetFeatures)
+    })().finally(() => { vaultSaving = false })
+  }
+  // Browser-only compatibility: no Android Keystore is available. A failed atomic write must not switch state.
   try {
     localStorage.setItem(KEYS.apiProfiles, JSON.stringify({ profiles, activeProfileId: profile.id }))
   } catch {
@@ -253,9 +325,7 @@ const applyApiProfile = (profile: ApiProfile, profiles: ApiProfile[], resetFeatu
   write(KEYS.provider, JSON.stringify(profile.provider))
   write(KEYS.apiKey, profile.apiKey)
   write(KEYS.modelIds, JSON.stringify(profile.modelIds))
-  if (resetFeatures) { write(KEYS.search, 'false'); write(KEYS.thinking, 'false') }
-  useSettings.setState({ activeProfileId: profile.id, profiles, provider: profile.provider,
-    apiKey: profile.apiKey, modelIds: profile.modelIds, ...(resetFeatures ? { search: false, thinking: false } : {}) })
+  updateApiState(profile, profiles, resetFeatures)
 }
 
 export const saveApiProfile = (name: string, provider: Provider, apiKey: string, modelIds: string[], createNew: boolean) => {
@@ -266,7 +336,7 @@ export const saveApiProfile = (name: string, provider: Provider, apiKey: string,
   const profile: ApiProfile = { id: createNew ? crypto.randomUUID() : active.id,
     name: name.trim().slice(0, 80) || provider.model, provider: normalizeProvider(provider),
     apiKey, modelIds: validModelIds(modelIds) }
-  applyApiProfile(profile, [...saved.filter(p => p.id !== profile.id), profile])
+  return applyApiProfile(profile, [...saved.filter(p => p.id !== profile.id), profile])
 }
 
 export const activateApiProfile = (id: string) => {
@@ -275,15 +345,15 @@ export const activateApiProfile = (id: string) => {
   const active = currentProfileSnapshot()
   const profiles = state.profiles.map(p => p.id === active.id ? active : p)
   const target = profiles.find(p => p.id === id)
-  if (target) applyApiProfile(target, profiles)
+  if (target) return applyApiProfile(target, profiles)
 }
 
 export const deleteActiveApiProfile = () => {
   const state = useSettings.getState()
   const remaining = state.profiles.filter(p => p.id !== state.activeProfileId)
-  if (remaining.length) applyApiProfile(remaining[0], remaining)
+  if (remaining.length) return applyApiProfile(remaining[0], remaining)
   else {
     const empty: ApiProfile = { id: crypto.randomUUID(), name: 'Default API', provider: DEFAULT_PROVIDER, apiKey: null, modelIds: [] }
-    applyApiProfile(empty, [empty])
+    return applyApiProfile(empty, [empty])
   }
 }
