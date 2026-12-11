@@ -329,7 +329,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       if(workspaceText!=null)probe.enableSelectedFile();
       if(writeTool)probe.enableWrite();
       probe.enableExtensions(extensions);
-      if(journal!=null)probe.observeToolState(state->journal.record("tool-"+state,"awaiting-approval".equals(state)?"waiting-approval":"running"));
+      if(journal!=null)probe.observeToolState(state->{journal.record("tool-"+state,"awaiting-approval".equals(state)?"waiting-approval":"running");if("error".equals(state)){String code=probe.diagnosticCode();if(!code.isEmpty())journal.record("diagnostic-"+code.toLowerCase(Locale.ROOT).replace('_','-'),null);}});
       relayThread=new Thread(probe::serve,"harness-chat-relay");relayThread.setDaemon(true);relayThread.start();
       ensureActive();
       Path mirror=null;

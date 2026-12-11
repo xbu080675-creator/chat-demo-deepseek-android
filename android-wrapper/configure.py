@@ -183,3 +183,5 @@ for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProvide
 test_java = root / 'app/src/test/java/io/github/xbu080675/chatdemo'
 test_java.mkdir(parents=True, exist_ok=True)
 (test_java / 'HarnessMcpTransportTest.java').write_text((Path(__file__).parent / 'harness/HarnessMcpTransportTest.java').read_text())
+
+(test_java / 'HarnessProviderRelayTest.java').write_text((Path(__file__).parent / 'harness/HarnessProviderRelayTest.java').read_text())
