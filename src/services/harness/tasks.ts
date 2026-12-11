@@ -43,3 +43,12 @@ export async function readTaskArtifact(conversationId:string,taskId:string):Prom
   if(!object(result)||result.name!=='chatdemo-output.txt'||typeof result.text!=='string'||new TextEncoder().encode(result.text).length>16384)throw Error('ARTIFACT_INVALID')
   return {name:result.name,text:result.text}
 }
+
+export async function exportTaskArtifact(conversationId:string,taskId:string):Promise<boolean>{
+  if(!conversationId||!/^[A-Za-z0-9_-]{1,100}$/.test(taskId))throw Error('ARTIFACT_UNAVAILABLE')
+  const native=(window as Window & {Capacitor?:{Plugins?:{ChatDemoHarness?:{exportTaskArtifact?:(options:{conversationId:string;taskId:string})=>Promise<unknown>}}}}).Capacitor?.Plugins?.ChatDemoHarness
+  if(!native?.exportTaskArtifact)throw Error('ARTIFACT_EXPORT_UNAVAILABLE')
+  const result=await native.exportTaskArtifact({conversationId,taskId})
+  if(!object(result)||typeof result.saved!=='boolean')throw Error('ARTIFACT_EXPORT_INVALID')
+  return result.saved
+}

@@ -1,5 +1,8 @@
 package io.github.xbu080675.chatdemo;
 
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.StatFs;
 import com.getcapacitor.JSArray;
@@ -8,6 +11,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -193,19 +198,50 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
     Files.write(target,data,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
   }
-  @PluginMethod public synchronized void readTaskArtifact(PluginCall call){
+  private synchronized byte[] loadTaskArtifact(String conversation,String id)throws Exception{
+    Path file=taskArtifact(conversation,id);
+    org.json.JSONArray rows=HarnessTaskJournal.history(conversationMirror(conversation),running&&conversation.equals(activeConversation)?chatId:"");
+    boolean authorized=false;
+    for(int i=0;i<rows.length();i++){
+      org.json.JSONObject row=rows.getJSONObject(i);
+      if(id.equals(row.getString("id"))&&"done".equals(row.getString("state")))authorized=true;
+    }
+    if(!authorized||!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>16384)throw new IOException("ARTIFACT_UNAVAILABLE");
+    try(InputStream in=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){return readBounded(in,16384);}
+  }
+  @PluginMethod public void readTaskArtifact(PluginCall call){
     try{
-      String conversation=call.getString("conversationId",""),id=call.getString("taskId","");
-      Path file=taskArtifact(conversation,id);
-      org.json.JSONArray rows=HarnessTaskJournal.history(conversationMirror(conversation),running&&conversation.equals(activeConversation)?chatId:"");
-      boolean authorized=false;
-      for(int i=0;i<rows.length();i++){
-        org.json.JSONObject row=rows.getJSONObject(i);
-        if(id.equals(row.getString("id"))&&"done".equals(row.getString("state")))authorized=true;
-      }
-      if(!authorized||!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>16384)throw new IOException("ARTIFACT_UNAVAILABLE");
-      JSObject out=new JSObject();out.put("name","chatdemo-output.txt");out.put("text",new String(Files.readAllBytes(file),StandardCharsets.UTF_8));call.resolve(out);
+      byte[] data=loadTaskArtifact(call.getString("conversationId",""),call.getString("taskId",""));
+      JSObject out=new JSObject();out.put("name","chatdemo-output.txt");out.put("text",new String(data,StandardCharsets.UTF_8));call.resolve(out);
     }catch(Exception e){call.reject("ARTIFACT_UNAVAILABLE");}
+  }
+  @PluginMethod public void exportTaskArtifact(PluginCall call){
+    try{
+      loadTaskArtifact(call.getString("conversationId",""),call.getString("taskId",""));
+      Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+      intent.addCategory(Intent.CATEGORY_OPENABLE);
+      intent.setType("text/plain");
+      intent.putExtra(Intent.EXTRA_TITLE,"chatdemo-output.txt");
+      startActivityForResult(call,intent,"onTaskArtifactDestination");
+    }catch(Exception e){call.reject("ARTIFACT_EXPORT_UNAVAILABLE");}
+  }
+  @ActivityCallback private void onTaskArtifactDestination(PluginCall call,ActivityResult result){
+    if(call==null)return;
+    if(result.getResultCode()!=Activity.RESULT_OK){JSObject out=new JSObject();out.put("saved",false);call.resolve(out);return;}
+    Intent data=result.getData();Uri uri=data==null?null:data.getData();
+    if(uri==null||!"content".equals(uri.getScheme())){call.reject("ARTIFACT_DESTINATION_INVALID");return;}
+    new Thread(()->{
+      try{
+        // Recheck authorization after the system picker returns. Never export a
+        // removed or unfinished task, and never use a model-provided destination.
+        byte[] bytes=loadTaskArtifact(call.getString("conversationId",""),call.getString("taskId",""));
+        try(OutputStream out=getContext().getContentResolver().openOutputStream(uri,"wt")){
+          if(out==null)throw new IOException("ARTIFACT_DESTINATION_INVALID");
+          out.write(bytes);out.flush();
+        }
+        JSObject out=new JSObject();out.put("saved",true);call.resolve(out);
+      }catch(Exception e){call.reject("ARTIFACT_EXPORT_FAILED");}
+    },"harness-artifact-export").start();
   }
   @PluginMethod public void answerReadTool(PluginCall call){
     HarnessProviderProbe active=relay;
@@ -251,7 +287,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         config.put("routeKey",routeKey);
       }
       try(OutputStream out=child.getOutputStream()){out.write(config.toString().getBytes(StandardCharsets.UTF_8));}
-      final boolean[] passed={false};final String[] answer={null},sessionResult={""},sdkFailure={""};final byte[][] artifact={null};
+      final boolean[] passed={false};final String[] answer={null},sessionResult={""},sdkFailure={""};final byte[][] artifact={null};final boolean[] outputInvalid={false};
       Thread reader=new Thread(()->{
         try(InputStream in=child.getInputStream()){
           ByteArrayOutputStream line=new ByteArrayOutputStream();int n;boolean overflow=false;
@@ -279,11 +315,12 @@ public final class ChatDemoHarnessPlugin extends Plugin {
               overflow=false;line.reset();
             }else if(line.size()<720000)line.write(n);else overflow=true;
           }
-        }catch(Exception ignored){}
+        }catch(Exception ignored){outputInvalid[0]=true;}
       },"harness-chat-output");reader.setDaemon(true);reader.start();
       if(!child.waitFor(readTool?480:180,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("CHAT_TIMEOUT");}
       reader.join(5000);relayThread.join(5000);ensureActive();
       if(reader.isAlive())throw new IOException("SDK_OUTPUT_READER_BUSY");
+      if(outputInvalid[0])throw new IOException("SDK_OUTPUT_INVALID");
       if(!sdkFailure[0].isEmpty())throw new IOException(sdkFailure[0]);
       if(child.exitValue()!=0)throw new IOException("SDK_PROCESS_EXIT");
       if(!passed[0])throw new IOException("SDK_PASS_MISSING");
@@ -618,6 +655,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           Files.write(bridgeDir.resolve(name),readBounded(in,2*1024*1024),StandardOpenOption.CREATE_NEW);
         }
       }
+      Path guestTmp=Files.createDirectory(bridgeDir.resolve("tmp"));
       File lib=new File(getContext().getApplicationInfo().nativeLibraryDir);
       File tmp=new File(getContext().getCacheDir(),"harness-proot");
       require(tmp.isDirectory() || tmp.mkdirs(),"temporary directory unavailable");
@@ -626,7 +664,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         new File(lib,"libproot.so").getAbsolutePath(),"--kill-on-exit","--link2symlink","-0","-r",r,
         "-b","/dev/null","-b","/dev/urandom","-b","/dev/random",
         "-b","/proc","-b","/proc/self/fd:/dev/fd",
-        "-b",r+"/tmp:/dev/shm",
+        "-b",guestTmp.toString()+":/tmp",
+        "-b",guestTmp.toString()+":/dev/shm",
         "-b",r+"/opt/chatdemo/android-check/proc-stat:/proc/stat",
         "-b",r+"/opt/chatdemo/android-check/proc-loadavg:/proc/loadavg",
         "-b",r+"/opt/chatdemo/android-check/proc-uptime:/proc/uptime",
