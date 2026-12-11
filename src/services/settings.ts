@@ -52,6 +52,7 @@ export type ThemePreference = 'light' | 'dark' | 'system'
 export type ApiProfile = { id: string; name: string; provider: Provider; apiKey: string | null; modelIds: string[] }
 
 type Settings = {
+  chatEngine: 'direct' | 'harness'
   profiles: ApiProfile[]
   activeProfileId: string
   apiKey: string | null
@@ -67,6 +68,7 @@ type Settings = {
 }
 
 const KEYS = {
+  chatEngine: 'chat-demo:chat-engine',
   apiKey: 'chat-demo:api-key',
   apiProfiles: 'chat-demo:api-profile-state-v1',
   provider: 'chat-demo:provider',
@@ -193,6 +195,7 @@ export function usesSystemKeyVault(): boolean { return androidPlatform() }
 
 export const useSettings = create<Settings>(() => ({
   ...initialApiState(),
+  chatEngine: androidPlatform() && read(KEYS.chatEngine) === 'harness' ? 'harness' : 'direct',
   locale: initialLocale(),
   location: initialLocation(),
   themePreference: initialThemePreference(),
@@ -256,6 +259,13 @@ export const setApiKey = (apiKey: string | null) => {
   const active = currentProfileSnapshot()
   const changed = apiKey !== active.apiKey
   return replaceActiveProfile({ ...active, apiKey, modelIds: changed ? [] : active.modelIds }, false)
+}
+
+export const setChatEngine = (engine: 'direct' | 'harness') => {
+  const next = androidPlatform() ? engine : 'direct'
+  write(KEYS.chatEngine, next)
+  useSettings.setState({chatEngine: next})
+  if(next==='harness'){setThinking(false);setSearch(false)}
 }
 
 export const setThinking = (thinking: boolean) => {
