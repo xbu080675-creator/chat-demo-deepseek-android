@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { DeviceAccessSettings } from './DeviceAccessSettings.js'
 import { readHarnessPlatform, startHarnessCheck, cancelHarnessCheck, startProviderCheck, type HarnessPlatformInfo } from '../../services/harness/platform.js'
-import { useSettings } from '../../services/settings.js'
+import { useChatStore } from '../../services/chat/store.js'
+import { useSettings, setChatEngine } from '../../services/settings.js'
 import { harnessProviderPreview } from '../../services/harness/provider.js'
 import styles from './ProviderSettings.module.css'
 
@@ -12,6 +13,8 @@ export function HarnessSettings() {
   const name = useSettings(s => s.profiles.find(p => p.id === s.activeProfileId)?.name ?? 'Default API')
   const provider = useSettings(s => s.provider)
   const hasKey = useSettings(s => Boolean(s.apiKey?.trim()))
+  const chatEngine = useSettings(s=>s.chatEngine)
+  const streaming = useChatStore(s=>Object.keys(s.streaming).length>0||s.importingHistory)
   const [probeProfile, setProbeProfile] = useState('')
   const profileIdentity = JSON.stringify([id, provider.baseUrl, provider.mode, provider.model])
   const [platform, setPlatform] = useState<HarnessPlatformInfo | null>(null)
@@ -38,6 +41,7 @@ export function HarnessSettings() {
     'copying-links': ['复制兼容文件（替代硬链接）', 'Materializing hardlink copies'],
     'creating-links': ['创建符号链接', 'Creating symbolic links'],
     starting: ['启动 PRoot 与 Node', 'Starting PRoot and Node'],
+    'chat-running': ['Harness 正在生成', 'Harness generating'],
     'provider-probe': ['正在测试真实 API', 'Testing real API'],
     'sdk-smoke': ['运行真实 SDK 双协议自测', 'Running real SDK two-protocol smoke'],
     'smoke-passed': ['双协议自测通过', 'Both protocol checks passed'],
@@ -56,7 +60,17 @@ export function HarnessSettings() {
       <small>{hasKey ? (zh ? '系统密钥库已有密钥；真实 API 测试由 Android 原生 HTTPS 代理鉴权' : 'Key in system vault; native HTTPS relay handles real API authentication') : (zh ? '未设置密钥' : 'No local key')}</small>
       <small>{zh ? '配置可映射；工具调用、流式工具参数及中转站实际兼容性未验证。' : 'Configuration maps; actual tool calling, streamed arguments and gateway compatibility are unverified.'}</small>
     </> : <small>{plan.reason === 'legacy-deepseek' ? (zh ? '旧版 DeepSeek 专用聊天协议需单独鉴权验证；官方 API Key 可使用 OpenAI 兼容档案。' : 'Legacy DeepSeek transport requires separate auth validation; official API keys can use an OpenAI-compatible profile.') : (zh ? '当前档案不能安全映射。' : 'Profile cannot be mapped safely.')}</small>}
-    <small>{zh ? '运行状态：' : 'Runtime: '}{stageLabel} · {zh ? '现实交互禁用' : 'Real-world tools disabled'}</small>
+    <label>{zh ? '聊天执行引擎' : 'Chat engine'}{' '}
+      <select value={chatEngine} disabled={streaming || platform?.busy} onChange={e=>{
+        const engine=e.target.value
+        if(engine==='direct'||engine==='harness')setChatEngine(engine)
+      }}>
+        <option value="direct">{zh?'普通聊天（直接 API）':'Direct API chat'}</option>
+        <option value="harness" disabled={plan.status!=='preview'||!hasKey||stage!=='smoke-passed'}>{zh?'Harness 文本模式（实验）':'Harness text mode (experimental)'}</option>
+      </select>
+    </label>
+    <small>{zh?'Harness 模式使用现有聊天正文和历史，单任务、SSE、纯文本；暂不支持工具、联网搜索、思考块、附件、续写或 JSON 兼容响应。开启后不会自动回退普通聊天。':'Harness mode uses existing text chat history; single task, SSE only. Tools, search, reasoning blocks, files, assistant prefill and JSON responses are not supported. No automatic direct-API fallback.'}</small>
+    <small>{zh ? '运行状态：' : 'Runtime: '}{stageLabel} · {zh ? '设备工具禁用' : 'Device tools disabled'}</small>
     <small>{zh ? '上游候选版本：0.2.3-alpha.4 · Node 24.22.3' : 'Pinned candidate: 0.2.3-alpha.4 · Node 24.22.3'}</small>
     <button type="button" disabled={checking} onClick={async () => {
       setChecking(true); setPlatform(null); setPlatformStatus('')
@@ -80,14 +94,14 @@ export function HarnessSettings() {
             try { setPlatform(await cancelHarnessCheck()) }
             catch { setPlatformStatus(zh ? '取消失败' : 'Cancel failed') }
           }}>{zh ? '取消运行时检查' : 'Cancel runtime check'}</button>
-        </> : <button type="button" disabled={checking} onClick={async () => {
+        </> : <button type="button" disabled={checking || streaming} onClick={async () => {
           setChecking(true); setPlatformStatus('')
           try { setPlatform(await startHarnessCheck()) }
           catch { setPlatformStatus(zh ? '无法开始运行时检查' : 'Unable to start runtime check') }
           finally { setChecking(false) }
         }}>{platform.installedRuntime ? (zh ? '重新执行本地自测（不重装）' : 'Rerun offline check (no reinstall)') : (zh ? '首次安装并启动 Harness' : 'Install and start Harness')}</button>}
         {platform.detail ? <small role="status" style={{overflowWrap: "anywhere", userSelect: "text"}}>{platform.detail}</small> : null}
-        {stage === 'smoke-passed' && plan.status === 'preview' && hasKey && !platform.busy ? <button type="button" disabled={checking} onClick={async () => {
+        {stage === 'smoke-passed' && plan.status === 'preview' && hasKey && !platform.busy ? <button type="button" disabled={checking || streaming} onClick={async () => {
           if (!window.confirm(zh ? '向当前已保存的 API 发送一次固定问候测试（最多请求 128 个输出 Token，可能产生费用）。不发送聊天历史，不启用工具。继续？' : 'Send one fixed greeting probe to the saved API (up to 128 requested output tokens; may incur a charge). No chat history or tools. Continue?')) return
           setChecking(true); setPlatformStatus(''); setProbeProfile(profileIdentity)
           try {
