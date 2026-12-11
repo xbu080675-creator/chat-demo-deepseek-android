@@ -47,6 +47,7 @@ export const MessageList = ({
   const isMobile = useIsMobile()
   const editing = useEditState(state => state?.sessionId === session.id)
   const zh = useSettings(state => state.locale === 'zh-CN')
+  const chatFontSize=useSettings(state=>state.chatFontSize)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const stickyRef = useRef(true)
@@ -282,7 +283,7 @@ export const MessageList = ({
     <ScrollToBottomContext.Provider value={scrollToBottom}>
       <div ref={isMobile ? undefined : scrollRef} className={styles.container + (!isMobile && following ? ' ' + styles.following : '')}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll + (isMobile && following ? ' ' + styles.following : '')}>
-          <div ref={contentRef} className={styles.column}>
+          <div ref={contentRef} className={styles.column} style={{fontSize:chatFontSize,'--chat-body-size':`${chatFontSize}px`} as React.CSSProperties}>
             {messages.map((message, index) =>
               message.role === 'user' ? (
                 <UserMessage

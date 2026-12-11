@@ -18,6 +18,7 @@ import { useChatStore } from '../../services/chat/store.js'
 import { regionCodes, getRegionName, getLocationParts, provinces } from '../../services/location.js'
 import {
   setLocale,
+  setChatFontSize,
   setLocation,
   setThemePreference,
   setTtsVoice,
@@ -36,6 +37,7 @@ import { AppearanceSettings } from './AppearanceSettings.js'
 import { APP_VERSION } from '../../services/updates.js'
 import { openSettings } from './settingsDialogState.js'
 import './settings-hub.css'
+import { StorageSettings } from './StorageSettings.js'
 import { HarnessSettings } from './HarnessSettings.js'
 import { UpdateSettings } from './UpdateSettings.js'
 import styles from './Settings.module.css'
@@ -57,6 +59,7 @@ const groups: {id:Page; zh:string; en:string; sub:string; enSub:string; icon:str
   {id:'appearance',zh:'个性化',en:'Appearance',sub:'主题、大肥鱼与美化资源包',enSub:'Theme, mascot and art packs',icon:'art'},
   {id:'preferences',zh:'通用偏好',en:'Preferences',sub:'语言、朗读和位置',enSub:'Language, voice and location',icon:'settings'},
   {id:'privacy',zh:'安全与设备',en:'Security & device',sub:'系统密钥库、Shizuku、后台保护',enSub:'Vault, Shizuku and background protection',icon:'shield'},
+  {id:'storage',zh:'存储管理',en:'Storage',sub:'运行时大小、旧版本与缓存统计',enSub:'Runtime size, old versions and cache',icon:'data'},
   {id:'history',zh:'数据与备份',en:'Data & backups',sub:'聊天记录、导入导出与清理',enSub:'History, import, export and cleanup',icon:'data'},
   {id:'about',zh:'关于与更新',en:'About & updates',sub:'版本、诊断、开源及素材许可',enSub:'Version, diagnostics and licenses',icon:'info'},
 ]
@@ -68,9 +71,13 @@ const SettingsContent = ({historyImport}:{historyImport:ReturnType<typeof useHis
   const route=useSettingsDialog(s=>s.section)
   const section=route==='data'?'provider':route==='general'?'home':route
   const page=groups.find(g=>g.id===section)
+  const [query,setQuery]=useState('')
+  const searchTerms:Partial<Record<Page,string>>={provider:'key token api 模型 价格 用量 缓存 费用',harness:'ubuntu node harness agent sdk shell 引擎 工具 自测 诊断',appearance:'字体 字号 大肥鱼 theme mascot font',privacy:'adb shizuku 授权 权限 后台',storage:'apk 空间 清理 文件 体积 runtime cache 存储',history:'历史 备份 导入 导出',about:'更新 版本 update',preferences:'语言 位置 朗读 locale'}
+  const filtered=groups.filter(g=>[g.zh,g.en,g.sub,g.enSub,searchTerms[g.id]??''].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const engine=useSettings(s=>s.chatEngine)
   const model=useSettings(s=>s.provider.model)
   const hasKey=useSettings(s=>Boolean(s.apiKey))
+  const chatFontSize=useSettings(s=>s.chatFontSize)
   const historyDelete=useHistoryDelete()
   const replacingHistory=useChatStore(s=>s.importingHistory)
   const historyBusy=historyImport.busy||historyDelete.busy||replacingHistory
@@ -82,15 +89,18 @@ const SettingsContent = ({historyImport}:{historyImport:ReturnType<typeof useHis
       <div ref={contentRef} className={clsx(styles.content,'settings-hub-content')}>
         {section==='home'?<>
           <div className="settings-overview"><div className="settings-overview-mark"><HubIcon name="agent"/></div><div><strong>{zh?'AI 工作站':'AI workstation'}</strong><small>{engine==='harness'?'Harness · '+(zh?'Agent':'Agent'):(zh?'普通聊天':'Direct chat')} · v{APP_VERSION}</small><small>{hasKey?model:(zh?'尚未配置 API':'API not configured')}</small></div></div>
-          <div className="settings-menu">{groups.map(g=><button key={g.id} type="button" className="settings-entry" onClick={()=>openSettings(g.id)}><span className="settings-entry-icon"><HubIcon name={g.icon}/></span><span className="settings-entry-text"><strong>{zh?g.zh:g.en}</strong><small>{zh?g.sub:g.enSub}</small></span><span aria-hidden="true" className="settings-chevron">›</span></button>)}</div>
+          <input className="settings-search" type="search" aria-label={zh?'搜索设置':'Search settings'} placeholder={zh?'搜索设置…':'Search settings…'} value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
+          {filtered.length===0?<p role="status">{zh?'没有匹配的设置':'No matching settings'}</p>:null}
+          <div className="settings-menu">{filtered.map(g=><button key={g.id} type="button" className="settings-entry" onClick={()=>openSettings(g.id)}><span className="settings-entry-icon"><HubIcon name={g.icon}/></span><span className="settings-entry-text"><strong>{zh?g.zh:g.en}</strong><small>{zh?g.sub:g.enSub}</small></span><span aria-hidden="true" className="settings-chevron">›</span></button>)}</div>
         </>:<>
           <button className="settings-return" type="button" onClick={()=>openSettings('home')}>‹ {zh?'全部设置':'All settings'}</button>
           {page?<p className="settings-page-desc">{zh?page.sub:page.enSub}</p>:null}
           {section==='provider'?<ProviderSettings/>:null}
           {section==='harness'?<HarnessSettings/>:null}
-          {section==='appearance'?<><ThemeSetting/><AppearanceSettings/></>:null}
+          {section==='appearance'?<><ThemeSetting/><section className="settings-note"><strong>{zh?'聊天正文字号':'Message font size'} · {chatFontSize}px</strong><label><input aria-label={zh?'聊天正文字号':'Message font size'} type="range" min={14} max={22} step={1} value={chatFontSize} onChange={e=>setChatFontSize(Number(e.currentTarget.value))}/></label><small style={{fontSize:chatFontSize,lineHeight:1.5}}>{zh?'这是一段聊天正文预览。':'This is a message preview.'}</small></section><AppearanceSettings/></>:null}
           {section==='preferences'?<><LocaleSetting/><TtsVoiceSetting/><LocationSetting/><LocationPrivacyNote/></>:null}
           {section==='privacy'?<><div className="settings-note"><strong>{zh?'凭据保护':'Credential protection'}</strong><small>{zh?'Android Keystore 加密保存；卸载或清除数据可能丢失密钥。':'Android Keystore encrypted storage; uninstall or data clearing may remove keys.'}</small></div><DeviceAccessSettings zh={zh}/><UpdateSettings part="background"/></>:null}
+          {section==='storage'?<StorageSettings zh={zh}/>:null}
           {section==='history'?<><ImportHistory historyImport={historyImport} disabled={historyBusy}/><ExportHistory disabled={historyBusy}/><div className="settings-danger-zone"><SettingCell label={t('deleteAllSessions')} status={null} action={<Button variant="dangerOutlined" size="m" className={styles.cellButton} disabled={historyBusy} onClick={historyDelete.open}>{t('delete')}</Button>}/></div></>:null}
           {section==='about'?<><UpdateSettings part="about"/><div className="settings-note"><strong>{zh?'美术资源与许可':'Artwork & licenses'}</strong><small>{zh?'大肥鱼为非官方社区形象，内置素材遵循 CC BY-NC-SA 4.0；第三方资源包适用其独立授权。':'Unofficial community mascot, bundled art under CC BY-NC-SA 4.0. Imported packs retain their own licenses.'}</small><a href="./mascot/ATTRIBUTION.md" target="_blank" rel="noreferrer">{zh?'内置素材完整署名':'Bundled artwork attribution'}</a></div></>:null}
         </>}

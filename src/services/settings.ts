@@ -52,6 +52,7 @@ export type ThemePreference = 'light' | 'dark' | 'system'
 export type ApiProfile = { id: string; name: string; provider: Provider; apiKey: string | null; modelIds: string[] }
 
 type Settings = {
+  chatFontSize: number
   harnessWorkspaceEnabled: boolean
   chatEngine: 'direct' | 'harness'
   profiles: ApiProfile[]
@@ -69,6 +70,7 @@ type Settings = {
 }
 
 const KEYS = {
+  chatFontSize: 'chat-demo:chat-font-size',
   harnessWorkspaceEnabled: 'chat-demo:harness-workspace-enabled',
   chatEngine: 'chat-demo:chat-engine',
   apiKey: 'chat-demo:api-key',
@@ -197,6 +199,7 @@ export function usesSystemKeyVault(): boolean { return androidPlatform() }
 
 export const useSettings = create<Settings>(() => ({
   ...initialApiState(),
+  chatFontSize: Math.round(Math.max(14,Math.min(22,Number(read(KEYS.chatFontSize))||16))),
   harnessWorkspaceEnabled: read(KEYS.harnessWorkspaceEnabled)==='true',
   chatEngine: androidPlatform() && read(KEYS.chatEngine) === 'harness' ? 'harness' : 'direct',
   locale: initialLocale(),
@@ -379,3 +382,5 @@ export const deleteActiveApiProfile = () => {
     return applyApiProfile(empty, [empty])
   }
 }
+
+export function setChatFontSize(value:number){if(!Number.isInteger(value)||value<14||value>22)return;write(KEYS.chatFontSize,String(value));useSettings.setState({chatFontSize:value})}

@@ -175,3 +175,5 @@
 .usageRows { background: var(--jelly-canvas); border-radius: 14px; }
 .usageTotal strong { font-size: 24px; }
 .usageFootnote { color: var(--dsw-alias-label-secondary); }
+
+.message :global(.ds-assistant-message-main-content) {font-size:var(--chat-body-size,16px);line-height:1.65;}

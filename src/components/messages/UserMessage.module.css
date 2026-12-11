@@ -119,3 +119,5 @@
 .editor { border-radius: 28px; background: var(--jelly-solid); box-shadow: var(--jelly-reflection); }
 
 .bubble { box-shadow: none; border: 0; border-radius: 20px 20px 7px 20px; background: var(--jelly-bubble); }
+
+.bubble { font-size:var(--chat-body-size,16px);line-height:1.55; }
