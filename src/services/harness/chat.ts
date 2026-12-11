@@ -1,5 +1,5 @@
 import type { MessageStreamEvent } from '../api/types.js'
-import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
+import { throwIfAborted } from '../../utils/abort.js'
 export type HarnessChatRoute = {profileId:string; baseUrl:string; mode:string; model:string; prompt:string}
 type Snapshot={id:string;state:'running'|'done'|'error'|'cancelled';text:string;error:string}
 type NativeChat={
@@ -45,7 +45,7 @@ export async function* streamHarnessChat(route:HarnessChatRoute,signal:AbortSign
         yield {type:'message_stop'}
         return
       }
-      if(snapshot.state==='cancelled')throw getAbortReason(signal)
+      if(snapshot.state==='cancelled')throw Error('HARNESS_CANCELLED')
       if(snapshot.state==='error')throw Error('Harness: '+(snapshot.error||'SDK_CHAT_FAILED'))
       if(snapshot.state!=='running'||Date.now()>deadline)throw Error('HARNESS_TIMEOUT_OR_INVALID_STATE')
       await pause(150)
