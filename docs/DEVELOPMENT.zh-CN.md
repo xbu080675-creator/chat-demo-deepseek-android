@@ -107,3 +107,6 @@ P2：MCP、Skills、插件、文档/图片适配、角色卡/世界书、记忆�
 用户明确采用 DSH Go 式整包移植、先搭完整底层再逐项调试；不重写上游 Agent。此版提交完整 ARM64 Ubuntu/Node/pnpm/DSH CLI + SDK 的 APK 打包链、固定版本 Android PRoot/Loader 构建、私有安装器、启动和真实 SDK 双协议本地自测、阶段/实际字节进度及取消入口。上游 DSH 版本不变（0.2.3-alpha.4），PRoot 构建脚本来自独立 MIT 项目 sorsama/dsh-mobile-runtime，固定提交 e5112e158954aea64ee542823bff1876f34abbd3；非 AGPL DSH Go 实现。对应 PRoot/talloc 源码与许可、依赖清单存 Actions artifact，发布前需另做完整许可证及供应链审查。
  
 新增/修改入口：android-wrapper/harness/pack-android-runtime.py、test-pack-android-runtime.py、vendor/proot-build/、ChatDemoHarnessPlugin.java、src/services/harness/platform.ts、src/components/settings/HarnessSettings.tsx、.github/workflows/android.yml。签名和包名保持不变，main 不动。先看 Build Android APK 的 runtime、android 两个 job，再下载同一构建的签名 APK 和对应源码/来源记录。版本号 0.0.30。首次进入设置 > 数据管理 > Harness，按“安装并启动完整 Harness 自测”，观察校验/安装/启动/双协议自测结果。若失败记录阶段、错误分类及 Android 版本，不清空聊天数据。真机未验证前不得称引擎可用；本版尚无真实用户 API Agent 模式、完整工具/插件 UI、独立强隔离、持久任务和自动启动加载动画，不能将上游包已包含这些模块等同于已接入。详见 RUNTIME.md。
+
+### v0.0.30 首次整包 CI 修复
+构建 48661808017：runtime job 成功，完整 ARM64 guest、归档自测、PRoot/loader 编译及原生文件打包步骤成功；Android job 在 Gradle 配置解析失败，app/build.gradle 第61行由 workflow 的双重转义 printf 写入字面量反斜杠+n，未进入 Java 编译或签名。修复提交 8dd8391ed4069968bfe330a66322ff8cca20cd29，改为 shell heredoc 写入多行 Gradle 配置并输出末尾供诊断。版本仍为 0.0.30；未移除运行时或调整固定签名，修复后的 APK 构建与 Android 真机自测尚待验证。
