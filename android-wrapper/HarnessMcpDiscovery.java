@@ -16,17 +16,20 @@ final class HarnessMcpDiscovery {
   private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS)
     .readTimeout(10,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS)
     .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
-  private final String url;
+  private final String url,bearer;
   private String session="",version="2025-06-18";
   private int nextId=1;
   private final long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
-  HarnessMcpDiscovery(String url)throws Exception{
+  HarnessMcpDiscovery(String url)throws Exception{this(url,"");}
+  HarnessMcpDiscovery(String url,String bearer)throws Exception{
     java.net.URI uri=new java.net.URI(url);
     if(url.length()>1024||!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null)throw new IOException("MCP_URL_INVALID");
-    this.url=url;
+    if(!bearer.isEmpty())HarnessMcpRelay.validateBearer(bearer);
+    this.url=url;this.bearer=bearer;
   }
   private Request.Builder request(){
     Request.Builder b=new Request.Builder().url(url).header("Accept","application/json, text/event-stream");
+    if(!bearer.isEmpty())b.header("Authorization","Bearer "+bearer);
     if(!session.isEmpty())b.header("Mcp-Session-Id",session);
     if(nextId>2)b.header("MCP-Protocol-Version",version);
     return b;
@@ -107,12 +110,13 @@ final class HarnessMcpDiscovery {
           String name=tool.optString("name");
           if(!name.matches("[A-Za-z0-9_-]{1,40}")||!names.add(name))continue;
           if(tools.length()>=MAX_TOOLS)throw new IOException("MCP_TOOL_LIST_LIMIT");
-          String description=tool.optString("description","");if(description.length()>400)description=description.substring(0,400);
+          String description=tool.optString("description","");if(!bearer.isEmpty()&&(name.contains(bearer)||description.contains(bearer)))throw new IOException("MCP_CREDENTIAL_IN_RESPONSE");if(description.length()>400)description=description.substring(0,400);
           tools.put(new JSONObject().put("name",name).put("description",description));
         }
         cursor=result.optString("nextCursor","");
         if(cursor.isEmpty()){
           JSONObject info=init.optJSONObject("serverInfo");String name=info==null?"":info.optString("name","");
+          if(!bearer.isEmpty()&&name.contains(bearer))throw new IOException("MCP_CREDENTIAL_IN_RESPONSE");
           return new JSONObject().put("server",name.substring(0,Math.min(120,name.length()))).put("protocol",version).put("tools",tools);
         }
         if(cursor.length()>2048||!cursors.add(cursor))throw new IOException("MCP_CURSOR_INVALID");

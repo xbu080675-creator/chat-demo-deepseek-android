@@ -25,6 +25,7 @@ final class HarnessProviderProbe implements AutoCloseable {
   synchronized String[] toolSnapshot(){return new String[]{toolState,approvalId,pendingPath,pendingName,"awaiting-approval".equals(toolState)?pendingContent:""};}
   private synchronized void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
   private final HarnessToolPolicy toolPolicy=new HarnessToolPolicy();
+  private volatile HarnessMcpRelay mcpRelay;
   private final HarnessUsageAccumulator toolUsage=new HarnessUsageAccumulator();
   private volatile String pendingPath="",pendingName="",pendingContent="";
   void enableWrite(){toolPolicy.enableWrite();}
@@ -39,7 +40,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(ext.has("deviceText"))toolPolicy.enableDevice();
     if(ext.has("skillName"))toolPolicy.enableSkill(ext.getString("skillName"));
     if(ext.has("shellCommand"))toolPolicy.enableShell(ext.getString("shellCommand"));
-    if(ext.has("mcpUrl")){List<String> names=new ArrayList<>();org.json.JSONArray array=ext.getJSONArray("mcpTools");for(int i=0;i<array.length();i++)names.add(array.getString(i));toolPolicy.enableMcp(ext.getString("mcpUrl"),names);}
+    if(ext.has("mcpUrl")){List<String> names=new ArrayList<>();org.json.JSONArray array=ext.getJSONArray("mcpTools");for(int i=0;i<array.length();i++)names.add(array.getString(i));toolPolicy.enableMcp(ext.getString("mcpUrl"),names);if(ext.has("mcpBearer"))mcpRelay=new HarnessMcpRelay(ext.getString("mcpUrl"),ext.getString("mcpBearer"));}
   }
   private Boolean approval;
   private int maxRounds(){return toolPolicy.maxRounds();}
@@ -101,7 +102,8 @@ final class HarnessProviderProbe implements AutoCloseable {
     server=new ServerSocket(); server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),0),4);server.setSoTimeout(1000);
   }
   JSONObject config() throws Exception {
-    return new JSONObject().put("port",server.getLocalPort()).put("token",token).put("model",model).put("protocol",protocol);
+    JSONObject result=new JSONObject().put("port",server.getLocalPort()).put("token",token).put("model",model).put("protocol",protocol);
+    if(mcpRelay!=null)result.put("mcpRelayUrl",mcpRelay.endpoint());return result;
   }
   String status(){return status;}
   boolean succeeded(){return forwarded&&finished&&status.equals("response-delivered");}
@@ -161,7 +163,7 @@ final class HarnessProviderProbe implements AutoCloseable {
           if(!(m.opt("content") instanceof String)||seen.put(id,m.getString("content"))!=null)throw new IOException("INVALID_TOOL_RESULT");
         }
         if(!"running".equals(toolState))throw new IOException("SDK_TOOL_RESULT_MISSING");
-        toolPolicy.verifyResults(seen);setToolState("result-received");
+        if(mcpRelay!=null)mcpRelay.requireConsumed();toolPolicy.verifyResults(seen);setToolState("result-received");
       }
       Set<String> names=toolPolicy.offeredTools();
       if(requests<maxRounds()-1&&!names.isEmpty()){
@@ -273,6 +275,7 @@ final class HarnessProviderProbe implements AutoCloseable {
       for(Iterator<String> keys=parameters.keys();keys.hasNext();){String k=keys.next();input.put(k,parameters.get(k));}
       HarnessToolPolicy.Action action=toolPolicy.validate(id.toString(),name.toString(),input);
       awaitReadApproval(action.name,action.path,action.name.startsWith("mcp__")||"glob".equals(action.name)||"grep".equals(action.name)||action.path.startsWith("documents/")?parameters.toString(2):action.preview);toolPolicy.approve(action);
+      if(mcpRelay!=null&&action.name.startsWith("mcp__mobile__"))mcpRelay.grant(action.name.substring("mcp__mobile__".length()),parameters);
       status="tool-forwarded";
     }else{
       if("tool_calls".equals(finish)||text.toString().trim().isEmpty())throw new IOException("EMPTY_TOOL_MODE_REPLY");
@@ -334,7 +337,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     finally{try{server.close();}catch(IOException ignored){}}
   }
   @Override public void close(){
-    closed=true;synchronized(this){notifyAll();}Call active=call;if(active!=null)active.cancel();
+    closed=true;if(mcpRelay!=null)mcpRelay.close();synchronized(this){notifyAll();}Call active=call;if(active!=null)active.cancel();
     Socket socket=connection;if(socket!=null)try{socket.close();}catch(IOException ignored){}
     try{server.close();}catch(IOException ignored){}
     client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();

@@ -11,7 +11,7 @@ try {
   for await (const chunk of process.stdin) {
     size+=chunk.length;if(size>1048576)throw Error('INPUT_LIMIT');chunks.push(chunk)
   }
-  const {port, token, model, protocol, prompt, sessionDir, routeKey, readTool=false, workspaceText, writeTool=false, extensions={}} = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  const {port, token, model, protocol, prompt, sessionDir, routeKey, mcpRelayUrl, readTool=false, workspaceText, writeTool=false, extensions={}} = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   const chat=prompt!==undefined
   if(readTool===true&&(!chat||protocol!=='openai-completions'||sessionDir!==undefined))throw Error('INVALID_TOOL_MODE')
   if(!extensions||typeof extensions!=='object'||Array.isArray(extensions)||(!readTool&&Object.keys(extensions).length))throw Error('EXTENSION_CONFIG_INVALID')
@@ -32,7 +32,8 @@ try {
   if(knowledgeText!==undefined&&!validText(knowledgeText))throw Error('KNOWLEDGE_INVALID')
   if(deviceText!==undefined&&!validText(deviceText))throw Error('DEVICE_INFO_INVALID')
   const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`]
-  if(shellCommand!==undefined&&(typeof shellCommand!=='string'||!shellCommand.trim()||shellCommand.includes('\u0000')||Buffer.byteLength(shellCommand)>4096||writeTool&&!shellCommands.includes(shellCommand)))throw Error('SHELL_COMMAND_NOT_ALLOWED')
+  if(shellCommand!==undefined&&(typeof shellCommand!=='string'||!shellCommand.trim()||shellCommand.includes('\u0000')||Buffer.byteLength(shellCommand)>4096||writeTool&&!shellCommands.includes(shellCommand)||mcpRelayUrl))throw Error('SHELL_COMMAND_NOT_ALLOWED')
+  if(mcpRelayUrl!==undefined&&(!mcpUrl||typeof mcpRelayUrl!=='string'||!/^http:\/\/127\.0\.0\.1:[0-9]{1,5}\/mcp\/[a-f0-9]{64}$/.test(mcpRelayUrl)))throw Error('MCP_RELAY_INVALID')
   if(mcpUrl!==undefined||mcpTools!==undefined){const u=new URL(mcpUrl);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!Array.isArray(mcpTools)||mcpTools.length<1||mcpTools.length>12||new Set(mcpTools).size!==mcpTools.length||mcpTools.some(n=>typeof n!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(n)))throw Error('MCP_CONFIG_INVALID')}
   if(writeTool!==false&&(!readTool||writeTool!==true))throw Error('INVALID_TOOL_MODE')
   if(workspaceText!==undefined&&(!readTool||typeof workspaceText!=='string'||!workspaceText.trim()||workspaceText.includes('\u0000')||Buffer.byteLength(workspaceText)>8192))throw Error('WORKSPACE_FILE_INVALID')
@@ -86,7 +87,7 @@ try {
   if(documents)patches.push({id:'tool-fs-search',config:{sampleOverCapGlobResults:false,globMaxResults:32,grepMaxMatches:40,grepMaxLineBytes:500,rawOutputMaxBytes:262144,timeoutMs:10000}})
   if(skillName)patches.push({id:'skill-filesystem',config:{includeDefaultRoots:false,customSkillDirs:[skillDir],watch:false}})
   if(shellCommand)patches.push({id:'tool-bash',config:{enableRunInBackground:false,promoteOnTimeout:false}},{id:'bash-sandbox',config:{timeoutMs:10000,maxTimeoutMs:10000}})
-  if(mcpUrl)patches.push({id:'mcp-manager',config:{servers:{mobile:{transport:'streamable-http',url:mcpUrl,enabled:true,toolLoading:'eager',startupTimeoutMs:15000,toolCallTimeoutMs:30000,reconnect:{enabled:false}}}}})
+  if(mcpUrl)patches.push({id:'mcp-manager',config:{servers:{mobile:{transport:'streamable-http',url:mcpRelayUrl??mcpUrl,enabled:true,toolLoading:'eager',startupTimeoutMs:15000,toolCallTimeoutMs:30000,reconnect:{enabled:false}}}}})
   await writeFile(patch,JSON.stringify(patches),{mode:0o600})
   stage='SDK_START'
   harness = new DeepSeekHarness({profile:'sdk',dshHome,processCwd:cwd,cwd,patches:[patch],provider,model,
