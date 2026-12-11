@@ -6,7 +6,8 @@ import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { pathToFileURL } from 'node:url'
+import { pathToFileURL, fileURLToPath } from 'node:url'
+import { spawn } from 'node:child_process'
 
 const lock = JSON.parse(await readFile(new URL('./upstream.json', import.meta.url), 'utf8'))
 const install = resolve(process.argv[2])
@@ -19,7 +20,7 @@ const root = await mkdtemp(join(tmpdir(),'chatdemo-dsh-smoke-'))
 const calls = []
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
-const key = 'chatdemo-local-fixture-only'
+const key = 'A'.repeat(43)
 const server = createServer(async (req,res) => {
   try {
     const chunks = []
@@ -95,6 +96,24 @@ try {
     } finally { await harness.close() }
   }
   assert.deepEqual(calls,['openai','anthropic'])
+  if (process.argv.includes('--verify-probe')) {
+    for (const protocol of ['openai-completions','anthropic-messages']) {
+      const output = await new Promise((ok,fail) => {
+        const child = spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],
+          {stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
+        let text = ''
+        const timeout = setTimeout(()=>child.kill('SIGKILL'),120000)
+        child.stdout.on('data', chunk => { if(text.length<65536)text+=chunk.toString('utf8') })
+        child.stderr.resume()
+        child.once('error',fail)
+        child.once('close',code => { clearTimeout(timeout); code===0 ? ok(text) : fail(Error('SDK probe failed: '+code)) })
+        child.stdin.end(JSON.stringify({port,token:key,model,protocol}))
+      })
+      assert.match(output,/CHATDEMO_REAL_API_PASS/)
+      console.log(protocol+': isolated one-shot probe fixture PASS')
+    }
+    assert.deepEqual(calls,['openai','anthropic','openai','anthropic'])
+  }
 } finally {
   await new Promise(ok=>{server.close(ok);server.closeAllConnections()})
   await rm(root,{recursive:true,force:true})
