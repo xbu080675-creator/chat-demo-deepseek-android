@@ -136,6 +136,7 @@ jobs:
             "appId": "io.github.xbu080675.chatdemo",
             "appName": "Chat Demo Android",
             "webDir": "dist",
+            "loggingBehavior": "none",
             "server": {
               "androidScheme": "https",
               "hostname": "localhost"
