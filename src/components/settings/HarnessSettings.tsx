@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DeviceAccessSettings } from './DeviceAccessSettings.js'
-import { readHarnessPlatform, startHarnessCheck, cancelHarnessCheck, type HarnessPlatformInfo } from '../../services/harness/platform.js'
+import { readHarnessPlatform, startHarnessCheck, cancelHarnessCheck, startProviderCheck, type HarnessPlatformInfo } from '../../services/harness/platform.js'
 import { useSettings } from '../../services/settings.js'
 import { harnessProviderPreview } from '../../services/harness/provider.js'
 import styles from './ProviderSettings.module.css'
@@ -12,6 +12,8 @@ export function HarnessSettings() {
   const name = useSettings(s => s.profiles.find(p => p.id === s.activeProfileId)?.name ?? 'Default API')
   const provider = useSettings(s => s.provider)
   const hasKey = useSettings(s => Boolean(s.apiKey?.trim()))
+  const [probeProfile, setProbeProfile] = useState('')
+  const profileIdentity = JSON.stringify([id, provider.baseUrl, provider.mode, provider.model])
   const [platform, setPlatform] = useState<HarnessPlatformInfo | null>(null)
   const [platformStatus, setPlatformStatus] = useState('')
   const [checking, setChecking] = useState(false)
@@ -36,6 +38,7 @@ export function HarnessSettings() {
     'copying-links': ['复制兼容文件（替代硬链接）', 'Materializing hardlink copies'],
     'creating-links': ['创建符号链接', 'Creating symbolic links'],
     starting: ['启动 PRoot 与 Node', 'Starting PRoot and Node'],
+    'provider-probe': ['正在测试真实 API', 'Testing real API'],
     'sdk-smoke': ['运行真实 SDK 双协议自测', 'Running real SDK two-protocol smoke'],
     'smoke-passed': ['双协议自测通过', 'Both protocol checks passed'],
     error: ['运行时检查失败', 'Runtime check failed'],
@@ -46,11 +49,11 @@ export function HarnessSettings() {
   const stageLabel = stage ? stages[stage]?.[zh ? 0 : 1] ?? stage : (zh ? '读取中' : 'Reading')
   return <><section className={styles.section}>
     <strong>Harness · {zh ? '接入预检' : 'Integration preflight'}</strong>
-    <small>{zh ? '整包引擎独立于普通聊天；当前仅允许安装与固定双协议本地自测，不发送用户密钥，不启用设备工具。' : 'The full engine is independent of chat. Only installation and fixed local two-protocol self-tests are enabled; no user credentials or device tools.'}</small>
+    <small>{zh ? '整包引擎独立于普通聊天。先本地双协议自测，再手动测试真实 API；设备工具仍关闭。' : 'The full engine is independent of chat. Run the local smoke first, then an explicit real API probe; device tools remain disabled.'}</small>
     {plan.status === 'preview' ? <>
       <small>{zh ? 'API 协议：' : 'API protocol: '}{plan.protocol}</small>
       <small>{zh ? '当前模型：' : 'Model: '}{plan.modelId}</small>
-      <small>{hasKey ? (zh ? '本机已有密钥，尚未传递给引擎' : 'Local key present, not passed to engine') : (zh ? '未设置密钥' : 'No local key')}</small>
+      <small>{hasKey ? (zh ? '系统密钥库已有密钥；真实 API 测试由 Android 原生 HTTPS 代理鉴权' : 'Key in system vault; native HTTPS relay handles real API authentication') : (zh ? '未设置密钥' : 'No local key')}</small>
       <small>{zh ? '配置可映射；工具调用、流式工具参数及中转站实际兼容性未验证。' : 'Configuration maps; actual tool calling, streamed arguments and gateway compatibility are unverified.'}</small>
     </> : <small>{plan.reason === 'legacy-deepseek' ? (zh ? '旧版 DeepSeek 专用聊天协议需单独鉴权验证；官方 API Key 可使用 OpenAI 兼容档案。' : 'Legacy DeepSeek transport requires separate auth validation; official API keys can use an OpenAI-compatible profile.') : (zh ? '当前档案不能安全映射。' : 'Profile cannot be mapped safely.')}</small>}
     <small>{zh ? '运行状态：' : 'Runtime: '}{stageLabel} · {zh ? '现实交互禁用' : 'Real-world tools disabled'}</small>
@@ -83,7 +86,18 @@ export function HarnessSettings() {
           finally { setChecking(false) }
         }}>{zh ? '安装并启动完整 Harness 自测' : 'Install and start full Harness self-test'}</button>}
         {platform.detail ? <small role="status" style={{overflowWrap: "anywhere", userSelect: "text"}}>{platform.detail}</small> : null}
-        <small>{zh ? '自测通过才证明本机 SDK 能运行；用户 API、真实工具与完整 Agent 界面仍未开放。' : 'A passed smoke proves local SDK execution only; user API, real tools and full Agent UI remain disabled.'}</small>
+        {stage === 'smoke-passed' && plan.status === 'preview' && hasKey && !platform.busy ? <button type="button" disabled={checking} onClick={async () => {
+          if (!window.confirm(zh ? '向当前已保存的 API 发送一次固定问候测试（最多请求 128 个输出 Token，可能产生费用）。不发送聊天历史，不启用工具。继续？' : 'Send one fixed greeting probe to the saved API (up to 128 requested output tokens; may incur a charge). No chat history or tools. Continue?')) return
+          setChecking(true); setPlatformStatus(''); setProbeProfile(profileIdentity)
+          try {
+            const info = await startProviderCheck({profileId: id, baseUrl: provider.baseUrl, mode: provider.mode, model: provider.model})
+            setPlatform(info)
+            if (!info) setPlatformStatus(zh ? '原生 API 测试接口不可用' : 'Native API probe unavailable')
+          } catch { setPlatformStatus(zh ? '无法启动真实 API 测试' : 'Could not start real API probe') }
+          finally { setChecking(false) }
+        }}>{zh ? '测试真实 Harness API（可能计费）' : 'Test real Harness API (may incur cost)'}</button> : null}
+        {platform.providerStatus && platform.providerStatus !== 'not-tested' && probeProfile === profileIdentity ? <small role="status" style={{overflowWrap: "anywhere", userSelect: "text"}}>{zh ? '真实 API 测试：' : 'Real API probe: '}{({passed: zh ? '通过' : 'Passed', failed: zh ? '失败' : 'Failed', running: zh ? '测试中' : 'Running', cancelled: zh ? '已取消' : 'Cancelled'} as Record<string,string>)[platform.providerStatus] ?? platform.providerStatus}{platform.providerDetail ? ' · '+platform.providerDetail : ''}</small> : null}
+        <small>{zh ? '本地自测证明运行时可用；真实 API 测试单独验证 SDK 网络闭环，不开放任意 Agent 工具。' : 'Local smoke verifies runtime; the separate real API test checks the SDK network path, not unrestricted Agent tools.'}</small>
       </> : <small>{zh ? '此 APK 未打包运行时，或设备不支持 ARM64 / Android 8+。' : 'Runtime not bundled, or device lacks ARM64 / Android 8+ support.'}</small>}
     </> : null}
   </section><DeviceAccessSettings zh={zh}/></>
