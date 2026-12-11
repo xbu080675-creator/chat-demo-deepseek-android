@@ -5,6 +5,7 @@ export type HarnessPlatformInfo = {
   runtimeState: string
   canExecute: false
   bundled?: boolean
+  installedRuntime?: boolean
   busy?: boolean
   completedBytes?: number
   totalBytes?: number
