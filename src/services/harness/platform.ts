@@ -10,12 +10,16 @@ export type HarnessPlatformInfo = {
   totalBytes?: number
   result?: string
   detail?: string
+  providerStatus?: string
+  providerDetail?: string
+  testedProfile?: { id: string; baseUrl: string; mode: string; model: string }
 }
 
 type NativeHarness = {
   platformInfo: () => Promise<HarnessPlatformInfo>
   installAndCheck?: () => Promise<HarnessPlatformInfo>
   cancelCheck?: () => Promise<HarnessPlatformInfo>
+  checkProvider?: (options: {profileId: string; baseUrl: string; mode: string; model: string; confirmed: boolean}) => Promise<HarnessPlatformInfo>
 }
 function nativeHarness(): NativeHarness | undefined {
   return (window as Window & { Capacitor?: { Plugins?: {
@@ -38,4 +42,9 @@ export async function startHarnessCheck(): Promise<HarnessPlatformInfo | null> {
 export async function cancelHarnessCheck(): Promise<HarnessPlatformInfo | null> {
   const native = nativeHarness()
   return native?.cancelCheck ? validate(await native.cancelCheck()) : null
+}
+
+export async function startProviderCheck(profile: {profileId: string; baseUrl: string; mode: string; model: string}): Promise<HarnessPlatformInfo | null> {
+  const native = nativeHarness()
+  return native?.checkProvider ? validate(await native.checkProvider({...profile, confirmed: true})) : null
 }
