@@ -1,14 +1,19 @@
 import type { MessageStreamEvent, MessageUsage, TextCitation } from '../api/types.js'
 import { throwIfAborted } from '../../utils/abort.js'
-export type HarnessChatRoute = {profileId:string; baseUrl:string; mode:string; model:string; prompt:string; thinking?:boolean; search?:boolean}
+export type HarnessChatRoute = {profileId:string; baseUrl:string; mode:string; model:string; prompt:string; thinking?:boolean; search?:boolean; conversationId?:string}
 type Snapshot={id:string;state:'running'|'done'|'error'|'cancelled';text:string;error:string;thinking?:string;usage?:unknown;citations?:unknown[];finishReason?:string}
 type NativeChat={
   startChat(options:HarnessChatRoute & {requestId:string}):Promise<Snapshot>
   pollChat(options:{requestId:string}):Promise<Snapshot>
   cancelChat(options:{requestId:string}):Promise<void>
+  forgetSessions(options:{conversationId?:string}):Promise<void>
 }
 function nativeChat():NativeChat|undefined {
   return (window as Window & {Capacitor?:{Plugins?:{ChatDemoHarness?:NativeChat}}}).Capacitor?.Plugins?.ChatDemoHarness
+}
+export async function forgetHarnessSessions(conversationId?:string):Promise<void>{
+  const native=nativeChat()
+  if(native?.forgetSessions)await native.forgetSessions(conversationId===undefined?{}:{conversationId})
 }
 const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms))
 export async function* streamHarnessChat(route:HarnessChatRoute,signal:AbortSignal,normalize?:{usage:(value:unknown)=>MessageUsage|undefined;citation:(value:unknown)=>TextCitation|null}):AsyncGenerator<MessageStreamEvent>{

@@ -49,7 +49,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null) throw new IOException("INVALID_ENDPOINT");
     boolean anthropic=mode.equals("anthropic");
     reasoningMode=provider.optString("reasoningMode","none");
-    if(thinking&&(anthropic?!Set.of("budget","adaptive").contains(reasoningMode):!Set.of("effort","thinking").contains(reasoningMode)))throw new IOException("UNSUPPORTED_REASONING");
+    if(thinking&&(anthropic?!Arrays.asList("budget","adaptive").contains(reasoningMode):!Arrays.asList("effort","thinking").contains(reasoningMode)))throw new IOException("UNSUPPORTED_REASONING");
     if(search&&(anthropic||!"openai-web".equals(provider.optString("searchMode"))))throw new IOException("UNSUPPORTED_SEARCH");
     protocol=anthropic?"anthropic-messages":"openai-completions";
     route=anthropic?"/anthropic/v1/messages":"/openai/v1/chat/completions";
@@ -165,9 +165,9 @@ final class HarnessProviderProbe implements AutoCloseable {
       String type=obj.optString("type");
       if(type.equals("content_block_start")){
         JSONObject block=obj.getJSONObject("content_block");
-        if(!block.optString("type").equals("text")&&!(thinking&&Set.of("thinking","redacted_thinking").contains(block.optString("type"))))throw new IOException("NON_TEXT_EVENT");
+        if(!block.optString("type").equals("text")&&!(thinking&&Arrays.asList("thinking","redacted_thinking").contains(block.optString("type"))))throw new IOException("NON_TEXT_EVENT");
       }
-      if(type.equals("content_block_delta")&&!obj.getJSONObject("delta").optString("type").equals("text_delta")&&!(thinking&&Set.of("thinking_delta","signature_delta").contains(obj.getJSONObject("delta").optString("type"))))throw new IOException("NON_TEXT_EVENT");
+      if(type.equals("content_block_delta")&&!obj.getJSONObject("delta").optString("type").equals("text_delta")&&!(thinking&&Arrays.asList("thinking_delta","signature_delta").contains(obj.getJSONObject("delta").optString("type"))))throw new IOException("NON_TEXT_EVENT");
       if(type.equals("message_delta")&&obj.getJSONObject("delta").optString("stop_reason").equals("tool_use"))throw new IOException("NON_TEXT_EVENT");
       if(type.equals("message_start")){
         org.json.JSONArray blocks=obj.getJSONObject("message").optJSONArray("content");

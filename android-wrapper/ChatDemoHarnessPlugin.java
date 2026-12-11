@@ -34,7 +34,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile String providerStatus="not-tested", providerDetail="";
   private volatile HarnessProviderProbe relay;
   private final Object chatLock=new Object();
-  private volatile String chatId="", chatState="idle", chatError="";
+  private volatile String chatId="", chatState="idle", chatError="", activeConversation="";
   private final StringBuilder chatText=new StringBuilder(),chatThinking=new StringBuilder();
   private org.json.JSONObject chatUsage=new org.json.JSONObject();
   private org.json.JSONArray chatCitations=new org.json.JSONArray();
@@ -81,7 +81,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         }
         if(usage!=null)for(Iterator<String> keys=usage.keys();keys.hasNext();){
           String key=keys.next();
-          if(Set.of("input_tokens","output_tokens","cache_read_input_tokens","cache_creation_input_tokens","prompt_tokens","completion_tokens","total_tokens","prompt_cache_hit_tokens","prompt_cache_miss_tokens","prompt_tokens_details","completion_tokens_details").contains(key)&&!usage.isNull(key))chatUsage.put(key,usage.get(key));
+          if(Arrays.asList("input_tokens","output_tokens","cache_read_input_tokens","cache_creation_input_tokens","prompt_tokens","completion_tokens","total_tokens","prompt_cache_hit_tokens","prompt_cache_miss_tokens","prompt_tokens_details","completion_tokens_details").contains(key)&&!usage.isNull(key))chatUsage.put(key,usage.get(key));
         }
         String normalized=normalizedFinish(reason);if(!normalized.isEmpty())chatFinish=normalized;
         if(chatThinking.length()+thought.length()>CHAT_LIMIT)throw new IllegalStateException("THINKING_LIMIT");
@@ -96,25 +96,53 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       out.put("text",chatText.toString());out.put("thinking",chatThinking.toString());out.put("usage",chatUsage);out.put("citations",chatCitations);out.put("finishReason",chatFinish);out.put("error",chatError);return out;
     }
   }
+  private Path sessionStore() {
+    return getContext().getNoBackupFilesDir().toPath().resolve("harness-sessions-v1");
+  }
+  private Path conversationMirror(String id)throws Exception {
+    if(id.isEmpty()||id.getBytes(StandardCharsets.UTF_8).length>256)throw new IOException("INVALID_CONVERSATION_ID");
+    return sessionStore().resolve(hex(MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8))));
+  }
+  @PluginMethod public void forgetSessions(PluginCall call){
+    String id=call.getString("conversationId","");
+    new Thread(()->{
+      try{
+        // JS may settle cancellation before the native process is reaped. Wait for
+        // that request rather than deleting its live SDK home.
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
+        while(true){
+          synchronized(ChatDemoHarnessPlugin.this){
+            if(!running||(!id.isEmpty()&&!id.equals(activeConversation))){
+              Path target=id.isEmpty()?sessionStore():conversationMirror(id);
+              if(Files.exists(target,LinkOption.NOFOLLOW_LINKS))deleteTree(target);
+              call.resolve();return;
+            }
+          }
+          if(System.nanoTime()>until)throw new IOException("HARNESS_SESSION_BUSY");
+          Thread.sleep(100);
+        }
+      }catch(Exception e){call.reject("HARNESS_SESSION_CLEANUP_FAILED");}
+    },"harness-session-cleanup").start();
+  }
   @PluginMethod public synchronized void startChat(PluginCall call){
     String id=call.getString("requestId",""),profileId=call.getString("profileId",""),base=call.getString("baseUrl",""),
-      mode=call.getString("mode",""),model=call.getString("model",""),prompt=call.getString("prompt","");
+      mode=call.getString("mode",""),model=call.getString("model",""),prompt=call.getString("prompt",""),conversation=call.getString("conversationId","");
     if(!id.matches("[A-Za-z0-9_-]{1,100}")||!profileId.matches("[A-Za-z0-9_-]{1,64}")||
-      prompt.trim().isEmpty()||prompt.getBytes(StandardCharsets.UTF_8).length>131072){
+      conversation.getBytes(StandardCharsets.UTF_8).length>256||prompt.trim().isEmpty()||prompt.getBytes(StandardCharsets.UTF_8).length>131072){
       call.reject("INVALID_CHAT_REQUEST");return;
     }
     if(!"smoke-passed".equals(phase)||!bundled()){call.reject("LOCAL_SMOKE_REQUIRED");return;}
     if(!CHECK_ACTIVE.compareAndSet(false,true)){call.reject("HARNESS_BUSY");return;}
     boolean thinking=Boolean.TRUE.equals(call.getBoolean("thinking",false)),search=Boolean.TRUE.equals(call.getBoolean("search",false));
     synchronized(chatLock){chatId=id;chatText.setLength(0);chatThinking.setLength(0);chatUsage=new org.json.JSONObject();chatCitations=new org.json.JSONArray();chatFinish="";chatState="running";chatError="";}
-    running=true;cancelled=false;phase="chat-running";
+    running=true;cancelled=false;activeConversation=conversation;phase="chat-running";
     if(!GenerationForegroundService.begin(getContext(),"harness:"+id,()->{
       synchronized(ChatDemoHarnessPlugin.this){if(id.equals(chatId)&&"running".equals(chatState))stop();}
     })){
       synchronized(chatLock){chatState="error";chatError="BACKGROUND_START_FAILED";}
-      phase="smoke-passed";running=false;CHECK_ACTIVE.set(false);call.reject("BACKGROUND_START_FAILED");return;
+      phase="smoke-passed";running=false;activeConversation="";CHECK_ACTIVE.set(false);call.reject("BACKGROUND_START_FAILED");return;
     }
-    new Thread(()->runChat(id,profileId,base,mode,model,prompt,thinking,search),"harness-chat").start();
+    new Thread(()->runChat(id,profileId,base,mode,model,prompt,thinking,search,conversation),"harness-chat").start();
     call.resolve(chatSnapshot());
   }
   @PluginMethod public void pollChat(PluginCall call){
@@ -127,7 +155,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(chatId.equals(call.getString("requestId",""))&&"running".equals(chatState))stop();
     call.resolve();
   }
-  private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search){
+  private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search,String conversation){
     Thread relayThread=null;
     String terminal="error";
     try{
@@ -146,9 +174,20 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       },thinking,search,event->observeChatEvent(event,mode.equals("anthropic"),thinking));relay=probe;
       relayThread=new Thread(probe::serve,"harness-chat-relay");relayThread.setDaemon(true);relayThread.start();
       ensureActive();
-      Process child=guestProcess(root,"/opt/chatdemo/android-check/real-probe.mjs").start();
+      Path mirror=null;
+      if(!conversation.isEmpty()){
+        mirror=conversationMirror(conversation);
+        Files.createDirectories(mirror);
+      }
+      Process child=guestProcess(root,"/opt/chatdemo/android-check/real-probe.mjs",mirror).start();
       process=child;if(cancelled)child.destroyForcibly();
       org.json.JSONObject config=probe.config().put("prompt",prompt);
+      if(mirror!=null){
+        config.put("sessionDir","/opt/chatdemo/android-check/session");
+        String routeKey=hex(MessageDigest.getInstance("SHA-256").digest(
+          new org.json.JSONArray(Arrays.asList(profileId,base,mode,model)).toString().getBytes(StandardCharsets.UTF_8)));
+        config.put("routeKey",routeKey);
+      }
       try(OutputStream out=child.getOutputStream()){out.write(config.toString().getBytes(StandardCharsets.UTF_8));}
       final boolean[] passed={false};final String[] answer={null};
       Thread reader=new Thread(()->{
@@ -190,7 +229,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
       cleanupBridge();phase="smoke-passed";running=false;
       GenerationForegroundService.finish("harness:"+id);
-      synchronized(chatLock){chatState=terminal;CHECK_ACTIVE.set(false);}
+      synchronized(chatLock){chatState=terminal;activeConversation="";CHECK_ACTIVE.set(false);}
     }
   }
   private volatile boolean installedRuntime;
@@ -481,7 +520,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     Path old=bridgeDir;bridgeDir=null;
     if(old!=null)try{deleteTree(old);}catch(IOException|RuntimeException ignored){}
   }
-  private ProcessBuilder guestProcess(Path root,String script) throws Exception {
+  private ProcessBuilder guestProcess(Path root,String script) throws Exception { return guestProcess(root,script,null); }
+  private ProcessBuilder guestProcess(Path root,String script,Path mirror) throws Exception {
       cleanupBridge();
       bridgeDir=Files.createTempDirectory(getContext().getCacheDir().toPath(),"harness-bridge-");
       for(String name:BRIDGE_FILES){
@@ -506,6 +546,10 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         "LANG=C.UTF-8","DSH_TELEMETRY_DISABLED=1",
         "PATH=/opt/chatdemo/harness/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
         "/usr/local/bin/node",script,"/opt/chatdemo/harness"));
+      if(mirror!=null){
+        Files.createDirectory(bridgeDir.resolve("session"));
+        int index=args.indexOf("-w");args.addAll(index,Arrays.asList("-b",mirror.toString()+":/opt/chatdemo/android-check/session"));
+      }
       ProcessBuilder pb=new ProcessBuilder(args).redirectErrorStream(true);
       Map<String,String> env=pb.environment();
       env.clear(); env.put("PATH","/system/bin"); env.put("PROOT_TMP_DIR",tmp.getAbsolutePath());

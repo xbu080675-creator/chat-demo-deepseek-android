@@ -129,7 +129,23 @@ try {
       console.log(protocol+': real SDK chat input / final result PASS')
     }
     assert.deepEqual(calls,['openai','anthropic','openai','anthropic','openai','anthropic'])
-    for (const transcript of receivedPrompts.slice(-2)) {
+    const sessionDir=join(root,'persistent-session')
+    await mkdir(sessionDir,{recursive:true,mode:0o700})
+    async function persistentTurn(messages){
+      return await new Promise((ok,fail)=>{
+        const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],
+          {stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
+        let text='';const timeout=setTimeout(()=>child.kill('SIGKILL'),120000)
+        child.stdout.on('data',chunk=>{if(text.length<1048576)text+=chunk.toString('utf8')})
+        child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timeout);code===0?ok(text):fail(Error('SDK persistent session fixture failed: '+code))})
+        child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',sessionDir,routeKey:'a'.repeat(64),prompt:JSON.stringify({system:'Fixture',messages})}))
+      })
+    }
+    const first=[{role:'user',content:'native session fixture first'}]
+    assert.match(await persistentTurn(first),/CHATDEMO_SESSION_CREATED/)
+    assert.match(await persistentTurn([...first,{role:'assistant',content:marker},{role:'user',content:'native session fixture second'}]),/CHATDEMO_SESSION_RESUMED/)
+    assert.deepEqual(calls,['openai','anthropic','openai','anthropic','openai','anthropic','openai','openai'])
+    for (const transcript of receivedPrompts.slice(4,6)) {
       assert.ok(transcript.includes('中文上下文'))
       assert.ok(transcript.includes('fixture answer'))
       assert.ok(transcript.includes('Return the fixed marker.'))

@@ -215,7 +215,8 @@ const hasFile = (body: CreateMessageRequest) =>
 export async function* streamMessage(
   apiKey: string,
   body: CreateMessageRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  conversationId?: string
 ): AsyncGenerator<MessageStreamEvent> {
   const settings = useSettings.getState()
   const provider = settings.provider
@@ -230,7 +231,7 @@ export async function* streamMessage(
     const prompt=JSON.stringify({system:body.system,messages})
     if(new TextEncoder().encode(prompt).length>131072)throw new ApiError('protocol',zh?'Harness 文本上下文过长，请开启新会话。':'Harness text context is too long; start a new chat.')
     try {
-      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt,thinking,search},signal,{usage: value=>provider.mode==='anthropic'?normalizeUsage(value):normalizeOpenAIUsage(value),citation:normalizeCitation})
+      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt,thinking,search,conversationId},signal,{usage: value=>provider.mode==='anthropic'?normalizeUsage(value):normalizeOpenAIUsage(value),citation:normalizeCitation})
     } catch(error) {
       if(signal.aborted)throw error
       throw new ApiError('stream',error instanceof Error?error.message:String(error))

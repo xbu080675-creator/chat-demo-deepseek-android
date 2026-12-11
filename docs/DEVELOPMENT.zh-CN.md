@@ -177,3 +177,6 @@ v0.0.30 构建 48699459549 成功，签名 APK artifact 约 520 MB；Android 16 
 
 ### 15.6 v0.0.35 首批实现（CI/真机待验证）
 本次提交在 0.0.34 固定 guest 上增加主输入区快捷引擎切换、真实 provider usage/finish reason、已配置模型的实验性 reasoning、OpenAI Chat Completions 原生 web_search_options（不是多轮 Agent 深度搜索）、SSE annotation 引用、复用 GenerationForegroundService 的任务保活通知，以及大肥鱼系统组件与固定来源构建期资产导入。供应商支持取决于配置和真实响应；无自动回退，不伪造 usage/搜索来源。保留 SDK 单请求和工具调用拒绝，未开启任意工具。非商业资产来源 PC2005-cloud/dsh-pet 固定 403ace1c6c0ccede536a9212ac925288940c5839；构建期按 Git blob SHA 和大小校验，APP 离线资源、署名和授权说明。当前只在欢迎页及真实生成时显示，支持隐藏及系统减少动态效果；完整启动光球、审批/完成状态串联尚未实现。原生持久 session/resume、MCP/Skills、受控本地工具/审批工作台、真正多轮深度搜索和完整手势/侧栏重构继续是同一开发目标，未在此次实现中完成。不能视为完整 Agent 已移植；真机与 CI 尚待检查。
+
+### 15.7 v0.0.35 原生会话恢复接入（实验）
+主聊天将本地会话 ID 传给 native bridge，使用 noBackupFilesDir 下按 ID SHA-256 隔离的 SDK 镜像。每轮 SDK 在固定 guest bind 路径读取同一 dshHome，使用上游 resumeSession(savedId) 恢复；只有已成功回合、路由和可见历史摘要均匹配时才复用。编辑、重新生成、路由变化、未完成/取消回合导致摘要不符，重建派生 SDK 会话而非改写原 App 历史；无自动付费重试。每轮 system 仍更新；SDK 用户输入带固定前缀避免原生 slash 命令触发。清除会话或历史时先等待相应 SDK 子进程退出并删除派生镜像。此版仍禁止模型工具调用，镜像内 workspace 仅内部使用，不能存放用户原始文件。新增 Linux 真实 SDK 跨进程恢复 fixture，Android bind、SDK 持久化和删除同步待 CI/真机验收；发生错误可切回普通模式，不静默回退。原有聊天记录仍为 UI 权威数据。完整 Agent 工具审批/MCP/Skills 与真正多步检索仍未接入。

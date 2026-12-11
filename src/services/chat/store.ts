@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { forgetHarnessSessions } from '../harness/chat.js'
 import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
@@ -417,6 +418,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     initTask = undefined
     sessionLoads.clear()
     await waitForIdle()
+    await forgetHarnessSessions()
     await db.clearStaging()
     let summaries: SessionSummary[]
     try {
@@ -513,6 +515,7 @@ const removeSessionData = async (id: string): Promise<boolean> => {
     if (epoch !== historyEpoch) {
       return false
     }
+    await forgetHarnessSessions(id)
     await db.deleteSession(id)
     if (epoch !== historyEpoch) {
       return true
@@ -1069,7 +1072,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             tools: serverTools(initial.search ?? false),
             ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
           },
-          controller.signal
+          controller.signal,
+          sessionId
         )
         const blockIndexes = new Map<number, number>()
         for await (const event of events) {
