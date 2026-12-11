@@ -156,3 +156,5 @@ export function selectedWebUrls(text:string):string[]{
   if(!urls.length||urls.length>6)throw Error('WEB_URL_LIMIT')
   return urls
 }
+
+export function validateShellCommand(value:string):string{if(!value.trim()||value.includes('\u0000')||new TextEncoder().encode(value).length>4096)throw Error('SHELL_COMMAND_NOT_ALLOWED');return value}

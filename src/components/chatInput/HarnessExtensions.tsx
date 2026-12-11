@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
+import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,validateShellCommand,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
 import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
 import { LocalAdbPanel } from './LocalAdbPanel.js'
 import styles from './ChatInput.module.css'
@@ -7,6 +7,7 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
   const [entries,setEntries]=useState<LibraryEntry[]>(()=>{try{return loadLibrary()}catch{return []}})
   const [error,setError]=useState('')
   const [url,setUrl]=useState(value.mcpUrl??'')
+  const [customShell,setCustomShell]=useState(value.shellCommand??'')
   const [tools,setTools]=useState(value.mcpTools?.join(', ')??'')
   const [discovery,setDiscovery]=useState<McpDiscovery|null>(null)
   const [discovering,setDiscovering]=useState(false)
@@ -76,8 +77,11 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
       {value.webUrls?<><small>{value.webUrls.length} {zh?'个已选来源':'selected sources'}</small><button type="button" onClick={()=>onChange({...value,webUrls:undefined})}>{zh?'取消选用':'Deselect'}</button></>:null}
     </details>
     <details><summary>Shell / Python / Node.js</summary>
-      <small>{zh?'仅开放固定诊断及 Hello World 命令，一次调用、单次批准，使用上游沙箱，不自动回退无沙箱执行。通用 Shell 仍需设备隔离验证。':'Only fixed diagnostics and Hello World, one approved call through the upstream sandbox, no unconfined fallback. General shell requires device confinement verification.'}</small>
+      <small>{zh?'可选预设或用户亲自填写的单条命令；需再次审批。自定义命令只允许只读工作区，上游沙箱不保证隔绝读取及联网，不运行不可信代码。':'Use a preset or an exact user-entered command, with approval. Custom commands require a read-only workspace. Read and network isolation are not guaranteed. Do not run untrusted code.'}</small>
       <select aria-label="Shell command" value={value.shellCommand??''} onChange={e=>onChange({...value,shellCommand:e.currentTarget.value||undefined})}><option value="">{zh?'不启用':'Disabled'}</option>{shellCommands.map(c=><option key={c} value={c}>{c}</option>)}</select>
+      <textarea rows={3} aria-label={zh?'自定义 Bash 命令':'Custom Bash command'} value={customShell} onChange={e=>setCustomShell(e.currentTarget.value)} />
+      <button type="button" onClick={()=>{try{const command=validateShellCommand(customShell);if(!window.confirm(zh?'只允许这条明确输入的命令，命令会提供给模型；上游沙箱不隔绝读取及联网。确认？':'Approve only this exact command; the model sees it, and the sandbox does not isolate reads or networking. Continue?'))return;onChange({...value,shellCommand:command});setError('')}catch{setError(zh?'命令无效':'Invalid command')}}}>{zh?'选用自定义命令':'Use exact command'}</button>
+      {value.shellCommand?<><pre className={styles.toolPreview}>{value.shellCommand}</pre><button type="button" onClick={()=>onChange({...value,shellCommand:undefined})}>{zh?'取消命令':'Deselect command'}</button></>:null}
     </details>
     <details><summary>{zh?'设备 · Shizuku / ADB':'Device · Shizuku / ADB'}</summary>
       <small>{zh?'Shizuku 已授权后可真实读取屏幕尺寸与密度。仅查询，不修改设置；数据选用后仍需 Agent 读取审批。ADB 独立本机配对入口见下方。':'After Shizuku authorization, read actual display size and density. No settings changes. Agent read approval is still required. The local ADB pairing panel is below.'}</small>

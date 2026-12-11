@@ -65,6 +65,11 @@ public final class HarnessToolPolicyTest {
     check(next.expectedOutput().equals("new text"));
     next.approve(next.validate("f","web_fetch",args("url","https://example.com/page")));
     Map<String,String> nr=new HashMap<>();nr.put("e",HarnessToolPolicy.OUTPUT+" has been updated successfully.");nr.put("f","Retrieved page");next.verifyResults(nr);
+    HarnessToolPolicy custom=new HarnessToolPolicy();custom.enableShell("python3 -c 'print(2+2)'");
+    denied(()->custom.validate("bad","bash",args("command","python3 -c 'print(3+3)'","description","different")));
+    denied(()->custom.validate("bad","bash",args("command","python3 -c 'print(2+2)'","description","same","workdir","..")));
+    custom.approve(custom.validate("s","bash",args("command","python3 -c 'print(2+2)'","description","calculate")));
+    denied(()->custom.enableShell("x".repeat(4097)));
     System.out.println("HarnessToolPolicy: scope, budgets, exact edit preview, repeated result integrity PASS");
   }
 }

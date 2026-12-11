@@ -33,7 +33,8 @@ final class HarnessToolPolicy {
   private final Set<String> mcpNames=new LinkedHashSet<>();
   void enableKnowledge(){knowledge=true;}
   void enableSkill(String name){skillName=name;}
-  void enableShell(String command)throws IOException{if(!SHELL_COMMANDS.contains(command))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");shellCommand=command;}
+  static void validateShell(String command)throws IOException{if(command==null||command.trim().isEmpty()||command.indexOf(0)>=0||command.getBytes(StandardCharsets.UTF_8).length>4096||!StandardCharsets.UTF_8.newEncoder().canEncode(command))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");}
+  void enableShell(String command)throws IOException{validateShell(command);shellCommand=command;}
   void enableMcp(String url,Collection<String> names)throws IOException{
     if(names.isEmpty()||names.size()>12)throw new IOException("MCP_TOOL_LIMIT");
     for(String name:names)if(!name.matches("[A-Za-z0-9_-]{1,40}"))throw new IOException("MCP_TOOL_INVALID");

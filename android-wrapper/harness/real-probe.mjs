@@ -32,7 +32,7 @@ try {
   if(knowledgeText!==undefined&&!validText(knowledgeText))throw Error('KNOWLEDGE_INVALID')
   if(deviceText!==undefined&&!validText(deviceText))throw Error('DEVICE_INFO_INVALID')
   const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`]
-  if(shellCommand!==undefined&&!shellCommands.includes(shellCommand))throw Error('SHELL_COMMAND_NOT_ALLOWED')
+  if(shellCommand!==undefined&&(typeof shellCommand!=='string'||!shellCommand.trim()||shellCommand.includes('\u0000')||Buffer.byteLength(shellCommand)>4096||writeTool&&!shellCommands.includes(shellCommand)))throw Error('SHELL_COMMAND_NOT_ALLOWED')
   if(mcpUrl!==undefined||mcpTools!==undefined){const u=new URL(mcpUrl);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!Array.isArray(mcpTools)||mcpTools.length<1||mcpTools.length>12||new Set(mcpTools).size!==mcpTools.length||mcpTools.some(n=>typeof n!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(n)))throw Error('MCP_CONFIG_INVALID')}
   if(writeTool!==false&&(!readTool||writeTool!==true))throw Error('INVALID_TOOL_MODE')
   if(workspaceText!==undefined&&(!readTool||typeof workspaceText!=='string'||!workspaceText.trim()||workspaceText.includes('\u0000')||Buffer.byteLength(workspaceText)>8192))throw Error('WORKSPACE_FILE_INVALID')

@@ -163,7 +163,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
     if(input.has("skillName")!=input.has("skillText"))throw new IOException("SKILL_INVALID");
     if(input.has("skillName")&&(!(input.get("skillName") instanceof String)||!input.getString("skillName").matches("[a-z][a-z0-9-]{0,47}")))throw new IOException("SKILL_INVALID");
-    if(input.has("shellCommand")&&(!(input.get("shellCommand") instanceof String)||!HarnessToolPolicy.SHELL_COMMANDS.contains(input.getString("shellCommand"))))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");
+    if(input.has("shellCommand")){if(!(input.get("shellCommand") instanceof String))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");HarnessToolPolicy.validateShell(input.getString("shellCommand"));}
     if(input.has("mcpUrl")!=input.has("mcpTools"))throw new IOException("MCP_CONFIG_INVALID");
     if(input.has("mcpUrl")){
       String url=input.getString("mcpUrl");java.net.URI uri=new java.net.URI(url);
@@ -198,7 +198,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     boolean writeTool=Boolean.TRUE.equals(call.getBoolean("writeTool",false));
     if(writeTool&&(!readTool||conversation.isEmpty())){CHECK_ACTIVE.set(false);call.reject("TOOL_WRITE_NOT_ALLOWED");return;}
     final org.json.JSONObject extensions;
-    try{extensions=validateExtensions(call.getObject("extensions"),readTool);if(extensions.has("outputSeed")&&!writeTool)throw new IOException("OUTPUT_SEED_INVALID");}
+    try{extensions=validateExtensions(call.getObject("extensions"),readTool);if(extensions.has("outputSeed")&&!writeTool)throw new IOException("OUTPUT_SEED_INVALID");if(writeTool&&extensions.has("shellCommand")&&!HarnessToolPolicy.SHELL_COMMANDS.contains(extensions.getString("shellCommand")))throw new IOException("CUSTOM_SHELL_READ_ONLY");}
     catch(Exception e){CHECK_ACTIVE.set(false);call.reject("EXTENSION_CONFIG_INVALID");return;}
     String workspaceText=call.getString("workspaceText");
     if(workspaceText!=null&&(!readTool||workspaceText.trim().isEmpty()||workspaceText.indexOf(0)>=0||workspaceText.getBytes(StandardCharsets.UTF_8).length>8192)){CHECK_ACTIVE.set(false);call.reject("WORKSPACE_FILE_INVALID");return;}
