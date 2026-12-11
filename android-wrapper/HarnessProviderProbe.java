@@ -16,7 +16,22 @@ final class HarnessProviderProbe implements AutoCloseable {
   private static final int MAX_BODY=2*1024*1024;
   private final ServerSocket server;
   private final int outputLimit;
-  private final boolean thinking, search;
+  private final boolean thinking, search, readTool;
+  private int requests;
+  private volatile boolean finished;
+  private volatile String toolState="";
+  private String readCallId="";
+  private Boolean approval;
+  private static final String READ_FILE="chatdemo-runtime-info.txt";
+  String toolState(){return toolState;}
+  synchronized boolean decideRead(boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null)return false;approval=allow;notifyAll();return true;}
+  private synchronized void awaitReadApproval()throws Exception{
+    toolState="awaiting-approval";approval=null;
+    long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
+    while(approval==null&&!closed){long left=end-System.nanoTime();if(left<=0)break;wait(Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)));}
+    if(closed||!Boolean.TRUE.equals(approval)){toolState=closed?"cancelled":approval==null?"expired":"rejected";throw new IOException("TOOL_NOT_APPROVED");}
+    toolState="running";
+  }
   private final String reasoningMode;
   private final java.util.function.Consumer<JSONObject> eventObserver;
   private final java.util.function.Consumer<String> textObserver;
@@ -36,7 +51,13 @@ final class HarnessProviderProbe implements AutoCloseable {
   }
   HarnessProviderProbe(JSONObject profile,int outputLimit,java.util.function.Consumer<String> observer,
       boolean thinking,boolean search,java.util.function.Consumer<JSONObject> eventObserver) throws Exception {
+    this(profile,outputLimit,observer,thinking,search,eventObserver,false);
+  }
+  HarnessProviderProbe(JSONObject profile,int outputLimit,java.util.function.Consumer<String> observer,
+      boolean thinking,boolean search,java.util.function.Consumer<JSONObject> eventObserver,boolean readTool) throws Exception {
     if(outputLimit<1||outputLimit>2048)throw new IOException("INVALID_LIMIT");
+    this.readTool=readTool;
+    if(readTool&&(thinking||search))throw new IOException("TOOL_MODE_REQUIRES_PLAIN_OPENAI");
     this.thinking=thinking;this.search=search;this.eventObserver=eventObserver;
     this.outputLimit=outputLimit;this.textObserver=observer;
     JSONObject provider=profile.getJSONObject("provider");
@@ -48,6 +69,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     URI uri=new URI(base);
     if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null) throw new IOException("INVALID_ENDPOINT");
     boolean anthropic=mode.equals("anthropic");
+    if(readTool&&anthropic)throw new IOException("TOOL_MODE_REQUIRES_OPENAI");
     reasoningMode=provider.optString("reasoningMode","none");
     if(thinking&&(anthropic?!Arrays.asList("budget","adaptive").contains(reasoningMode):!Arrays.asList("effort","thinking").contains(reasoningMode)))throw new IOException("UNSUPPORTED_REASONING");
     if(search&&(anthropic||!"openai-web".equals(provider.optString("searchMode"))))throw new IOException("UNSUPPORTED_SEARCH");
@@ -63,7 +85,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     return new JSONObject().put("port",server.getLocalPort()).put("token",token).put("model",model).put("protocol",protocol);
   }
   String status(){return status;}
-  boolean succeeded(){return forwarded&&status.equals("response-delivered");}
+  boolean succeeded(){return forwarded&&finished&&status.equals("response-delivered");}
   private static String line(InputStream in,int max) throws IOException {
     ByteArrayOutputStream bytes=new ByteArrayOutputStream();
     for(int i=0;i<max;i++) {int c=in.read(); if(c==-1)throw new EOFException();if(c=='\n'){
@@ -94,7 +116,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(!MessageDigest.isEqual(supplied.getBytes(StandardCharsets.UTF_8),expected.getBytes(StandardCharsets.UTF_8))){
       respond(out,401,"application/json");out.write("{}".getBytes(StandardCharsets.UTF_8));out.flush();return;
     }
-    if(forwarded||!requestLine.equals("POST "+route+" HTTP/1.1")||headers.containsKey("transfer-encoding"))throw new IOException("BAD_SDK_REQUEST");
+    if(finished||requests>=(readTool?2:1)||!requestLine.equals("POST "+route+" HTTP/1.1")||headers.containsKey("transfer-encoding"))throw new IOException("BAD_SDK_REQUEST");
     int length=Integer.parseInt(headers.getOrDefault("content-length","-1"));
     if(length<1||length>MAX_BODY)throw new IOException("BAD_BODY_SIZE");
     byte[] data=new byte[length];new DataInputStream(in).readFully(data);
@@ -111,17 +133,42 @@ final class HarnessProviderProbe implements AutoCloseable {
       else textBody.put("thinking",new JSONObject().put("type","enabled"));
     }
     if(search)textBody.put("web_search_options",new JSONObject());
+    if(readTool){
+      if(requests==0){
+        org.json.JSONArray offered=body.optJSONArray("tools"),allowed=new org.json.JSONArray();
+        if(offered!=null)for(int i=0;i<offered.length();i++){
+          JSONObject t=offered.optJSONObject(i),fn=t==null?null:t.optJSONObject("function");
+          if(fn!=null&&"function".equals(t.optString("type"))&&"read".equals(fn.optString("name")))allowed.put(t);
+        }
+        if(allowed.length()!=1)throw new IOException("SDK_READ_TOOL_MISSING");
+        textBody.put("tools",allowed).put("parallel_tool_calls",false);
+      }else{
+        // The only permitted continuation is the actual SDK read result for our one approved call.
+        org.json.JSONArray msgs=body.optJSONArray("messages");boolean found=false;
+        if(msgs!=null)for(int i=0;i<msgs.length();i++){
+          JSONObject m=msgs.optJSONObject(i);if(m==null||!"tool".equals(m.optString("role")))continue;
+          if(!readCallId.equals(m.optString("tool_call_id"))||found||!m.optString("content","").contains("CHATDEMO_RUNTIME_INFO"))throw new IOException("INVALID_READ_RESULT");
+          found=true;
+        }
+        if(!found||!"running".equals(toolState))throw new IOException("SDK_READ_RESULT_MISSING");
+        toolState="result-received";
+      }
+    }
     body=textBody;
     Request.Builder builder=new Request.Builder().url(endpoint)
       .header("Accept","text/event-stream").post(RequestBody.create(body.toString(),MediaType.parse("application/json; charset=utf-8")));
     if(anthropic)builder.header("x-api-key",key).header("anthropic-version","2023-06-01");
     else builder.header("Authorization","Bearer "+key);
-    forwarded=true;status="request-sent";call=client.newCall(builder.build());if(closed){call.cancel();return;}
+    requests++;forwarded=true;status="request-sent";call=client.newCall(builder.build());if(closed){call.cancel();return;}
     try(Response response=call.execute()){
-      if(!response.isSuccessful()){status="HTTP_"+response.code();respond(out,response.code(),"application/json");out.write("{\"error\":{\"message\":\"Upstream rejected probe\"}}".getBytes(StandardCharsets.UTF_8));out.flush();return;}
+      if(!response.isSuccessful()){finished=true;status="HTTP_"+response.code();respond(out,response.code(),"application/json");out.write("{\"error\":{\"message\":\"Upstream rejected probe\"}}".getBytes(StandardCharsets.UTF_8));out.flush();return;}
       ResponseBody responseBody=response.body(); if(responseBody==null)throw new IOException("NO_RESPONSE");
       String type=response.header("Content-Type","");
-      if(!type.toLowerCase(Locale.ROOT).contains("text/event-stream")){status="NON_SSE_RESPONSE";respond(out,400,"application/json");out.write("{}".getBytes(StandardCharsets.UTF_8));out.flush();return;}
+      if(!type.toLowerCase(Locale.ROOT).contains("text/event-stream")){finished=true;status="NON_SSE_RESPONSE";respond(out,400,"application/json");out.write("{}".getBytes(StandardCharsets.UTF_8));out.flush();return;}
+      if(readTool){
+        relayReadTurn(responseBody,out);
+        return;
+      }
       respond(out,200,"text/event-stream; charset=utf-8");
       // Parse each SSE data line before forwarding it. Never feed a model tool call to the SDK.
       try(BufferedReader stream=new BufferedReader(new InputStreamReader(new BoundedInput(responseBody.byteStream()),StandardCharsets.UTF_8))){
@@ -149,9 +196,56 @@ final class HarnessProviderProbe implements AutoCloseable {
           out.write((event+"\n").getBytes(StandardCharsets.UTF_8));out.flush();
         }
       }
-      status="response-delivered";
-    } catch(Exception e){if(!status.startsWith("HTTP_"))status=closed?"cancelled":"UPSTREAM_IO";throw e;}
+      status="response-delivered";finished=true;
+    } catch(Exception e){if(!status.startsWith("HTTP_"))status=closed?"cancelled":e.getMessage()!=null&&e.getMessage().matches("[A-Z_]{3,40}")?e.getMessage():"UPSTREAM_IO";finished=true;throw e;}
     finally{call=null;}
+  }
+  /** Buffer a single tool-mode round until every tool argument is known. Never feed partial or unapproved calls to SDK. */
+  private void relayReadTurn(ResponseBody response,OutputStream out)throws Exception{
+    StringBuilder wire=new StringBuilder(),name=new StringBuilder(),args=new StringBuilder(),id=new StringBuilder(),text=new StringBuilder();
+    String finish="";boolean tool=false,done=false;
+    try(BufferedReader reader=new BufferedReader(new InputStreamReader(new BoundedInput(response.byteStream()),StandardCharsets.UTF_8))){
+      String line;while((line=reader.readLine())!=null){
+        wire.append(line).append('\n');
+        if(!line.startsWith("data:"))continue;
+        String value=line.substring(5).trim();if(value.isEmpty())continue;if(value.equals("[DONE]")){done=true;continue;}
+        if(done)throw new IOException("INVALID_TOOL_STREAM");
+        JSONObject obj=new JSONObject(value);org.json.JSONArray choices=obj.optJSONArray("choices");
+        if(choices==null||choices.length()==0)continue;
+        if(choices.length()!=1)throw new IOException("INVALID_TOOL_STREAM");
+        JSONObject choice=choices.getJSONObject(0),delta=choice.optJSONObject("delta");
+        if(choice.optInt("index",0)!=0||choice.has("message")||"function_call".equals(choice.optString("finish_reason")))throw new IOException("INVALID_TOOL_STREAM");
+        if(!choice.isNull("finish_reason"))finish=choice.optString("finish_reason");
+        if(delta==null)continue;
+        if(delta.has("function_call"))throw new IOException("INVALID_TOOL_STREAM");
+        if(delta.opt("content") instanceof String)text.append(delta.getString("content"));
+        org.json.JSONArray calls=delta.optJSONArray("tool_calls");
+        if(calls==null)continue;
+        if(requests!=1||calls.length()!=1)throw new IOException("TOOL_CALL_LIMIT");
+        JSONObject tc=calls.getJSONObject(0);if(tc.optInt("index",0)!=0||tc.has("type")&&!"function".equals(tc.optString("type")))throw new IOException("INVALID_TOOL_STREAM");
+        tool=true;if(tc.opt("id") instanceof String)id.append(tc.getString("id"));
+        JSONObject fn=tc.optJSONObject("function");if(fn!=null){if(fn.opt("name") instanceof String)name.append(fn.getString("name"));if(fn.opt("arguments") instanceof String)args.append(fn.getString("arguments"));}
+        if(id.length()>256||name.length()>64||args.length()>1024)throw new IOException("TOOL_ARGUMENT_LIMIT");
+      }
+    }
+    if(!done||finish.isEmpty())throw new IOException("INCOMPLETE_TOOL_STREAM");
+    if(tool){
+      if(!"tool_calls".equals(finish)||!"read".contentEquals(name)||!id.toString().matches("[A-Za-z0-9_-]{1,256}"))throw new IOException("TOOL_NOT_ALLOWED");
+      JSONObject parameters=new JSONObject(args.toString());
+      if(parameters.length()!=1||!READ_FILE.equals(parameters.optString("file_path")))throw new IOException("TOOL_PATH_NOT_ALLOWED");
+      readCallId=id.toString();awaitReadApproval();
+      status="tool-forwarded";
+    }else{
+      if("tool_calls".equals(finish)||text.toString().trim().isEmpty())throw new IOException("EMPTY_TOOL_MODE_REPLY");
+      if(requests==2&&!"result-received".equals(toolState))throw new IOException("SDK_READ_RESULT_MISSING");
+      if(requests==1)toolState="not-used";
+      else toolState="done";
+      // No fabricated aggregate usage: tool mode intentionally omits per-turn billing for now.
+      if(textObserver!=null)textObserver.accept(text.toString());
+      if(eventObserver!=null)eventObserver.accept(new JSONObject().put("choices",new org.json.JSONArray().put(new JSONObject().put("index",0).put("finish_reason",finish))));
+      status="response-delivered";finished=true;
+    }
+    respond(out,200,"text/event-stream; charset=utf-8");out.write(wire.toString().getBytes(StandardCharsets.UTF_8));out.flush();
   }
   private static final class BoundedInput extends FilterInputStream {
     private long count;
@@ -183,13 +277,13 @@ final class HarnessProviderProbe implements AutoCloseable {
     }
   }
   void serve(){
-    long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(150);
+    long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(readTool?240:150);
     try{
-      while(!closed&&!forwarded&&System.nanoTime()<deadline){
+      while(!closed&&!finished&&requests<(readTool?2:1)&&System.nanoTime()<deadline){
         try(Socket socket=server.accept()){
           connection=socket;
           if(closed)return;
-          try{handle(socket);}catch(Exception e){if(!forwarded)status="SDK_RELAY_PROTOCOL";else if(!status.startsWith("HTTP_")&&!status.equals("NON_SSE_RESPONSE"))status=closed?"cancelled":"UPSTREAM_IO";}
+          try{handle(socket);}catch(Exception e){finished=true;if(!forwarded)status=e.getMessage()!=null&&e.getMessage().matches("[A-Z_]{3,40}")?e.getMessage():"SDK_RELAY_PROTOCOL";else if(!status.startsWith("HTTP_")&&!status.equals("NON_SSE_RESPONSE")&&!status.matches("[A-Z_]{3,40}"))status=closed?"cancelled":"UPSTREAM_IO";if(readTool&&!Arrays.asList("rejected","expired","cancelled").contains(toolState))toolState="error";}
           finally{connection=null;}
         }catch(SocketTimeoutException timeout){/* check deadline */}
       }
@@ -198,7 +292,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     finally{try{server.close();}catch(IOException ignored){}}
   }
   @Override public void close(){
-    closed=true;Call active=call;if(active!=null)active.cancel();
+    closed=true;synchronized(this){notifyAll();}Call active=call;if(active!=null)active.cancel();
     Socket socket=connection;if(socket!=null)try{socket.close();}catch(IOException ignored){}
     try{server.close();}catch(IOException ignored){}
     client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();

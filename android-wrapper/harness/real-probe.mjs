@@ -11,8 +11,9 @@ try {
   for await (const chunk of process.stdin) {
     size+=chunk.length;if(size>1048576)throw Error('INPUT_LIMIT');chunks.push(chunk)
   }
-  const {port, token, model, protocol, prompt, sessionDir, routeKey} = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  const {port, token, model, protocol, prompt, sessionDir, routeKey, readTool=false} = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   const chat=prompt!==undefined
+  if(readTool===true&&(!chat||protocol!=='openai-completions'||sessionDir!==undefined))throw Error('INVALID_TOOL_MODE')
   if(chat&&(typeof prompt!=='string'||!prompt.trim()||Buffer.byteLength(prompt)>131072))throw Error('INPUT_LIMIT')
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[A-Za-z0-9_-]{43}$/.test(token) ||
       typeof model !== 'string' || !model || model.length > 256 ||
@@ -42,23 +43,31 @@ try {
     if(!savedId){await rm(dshHome,{recursive:true,force:true});await rm(cwd,{recursive:true,force:true})}
   }
   await mkdir(cwd,{mode:0o700,recursive:true}); await mkdir(dshHome,{mode:0o700,recursive:true})
+  if(readTool)await writeFile(join(cwd,'chatdemo-runtime-info.txt'), 'CHATDEMO_RUNTIME_INFO\nNode '+process.version+'\nPlatform '+process.platform+'\nArchitecture '+process.arch+'\n', {mode:0o400,flag:'wx'})
   const patch = join(home,'profile.patch.yml'), provider = 'chatdemo-real-probe'
   const suffix = protocol === 'anthropic-messages' ? '/anthropic' : '/openai/v1'
-  await writeFile(patch,JSON.stringify([{id:'llm-pi-ai',config:{providers:{
+  const patches=[{id:'llm-pi-ai',config:{providers:{
     [provider]:{displayName:'Native one-request relay',apiKeyEnv:'CHATDEMO_RELAY_TOKEN',api:protocol,
       baseURL:'http://127.0.0.1:'+port+suffix,models:[{id:model,input:['text'],contextWindow:8192,maxTokens:chat?2048:128}]}
-  }}}]),{mode:0o600})
+  }}}]
+  if(readTool)patches.push({id:'tool-fs',config:{read:true,readImage:false,write:false,edit:false,applyPatch:false}},{id:'sandbox-policy',config:{mode:'read-only'}})
+  await writeFile(patch,JSON.stringify(patches),{mode:0o600})
   harness = new DeepSeekHarness({profile:'sdk',dshHome,processCwd:cwd,cwd,patches:[patch],provider,model,
     maxTokens:chat?2048:64,approvalRequests:true,onUserQuestion:async()=>({cancelled:true}),
-    initializeTimeoutMs:45000,requestTimeoutMs:110000,shutdownTimeoutMs:10000,
-    env:{PATH:process.env.PATH,HOME:dshHome,TMPDIR:home,LANG:'C.UTF-8',DSH_TELEMETRY_DISABLED:'1',CHATDEMO_RELAY_TOKEN:token}})
+    initializeTimeoutMs:45000,requestTimeoutMs:readTool?210000:110000,shutdownTimeoutMs:10000,
+    env:{PATH:process.env.PATH,HOME:dshHome,TMPDIR:home,LANG:'C.UTF-8',DSH_TELEMETRY_DISABLED:'1',CHATDEMO_RELAY_TOKEN:token,...(readTool?{DSH_PERMISSION_MODE:'read-only'}:{})}})
   harness.client.start()
-  harness.client.onRequest(async method => {
-    if (method === 'approval/request') return {outcome:'rejected'}
+  let readApprovalUsed=false
+  harness.client.onRequest(async (method,params) => {
+    if (method === 'approval/request') {
+      // The native relay admits exactly one read invocation only after explicit user approval.
+      if(readTool&&!readApprovalUsed&&params?.toolName==='read'){readApprovalUsed=true;return {outcome:'allowed-once'}}
+      return {outcome:'rejected'}
+    }
     throw Error('Unexpected SDK request')
   })
   await harness.start()
-  const instruction='Respond to the following conversation and its final user message as text only. Do not use tools or execute commands.\n'
+  const instruction=readTool?'Respond to the final user message. If runtime information is relevant, use the read tool exactly once with {"file_path":"chatdemo-runtime-info.txt"} (relative to this temporary workspace). Do not use any other tool or path. After the read, summarize the real result.\n':'Respond to the following conversation and its final user message as text only. Do not use tools or execute commands.\n'
   const result = savedId
     ? await (await harness.resumeSession(savedId)).run(instruction+JSON.stringify({system:transcript.system,messages:[transcript.messages.at(-1)]}))
     : await harness.run(chat?instruction+prompt:'Reply with a short plain text greeting only. Do not use any tools.')
