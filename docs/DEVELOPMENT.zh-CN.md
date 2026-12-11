@@ -302,6 +302,9 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 - 截图出现 `SDK_CHAT_FAILED / response-delivered`：只能确认 API SSE 已转发，SDK/进程/结果收尾失败原因未确定。新增固定阶段错误码（config/import/workspace/start/run/final/close/persist/output）、原生进程退出/结果缺失/relay 未完成区分；不输出用户内容、密钥或堆栈，不自动重试付费请求，不把已收到正文冒充成功。
 - 受控读取扩展：显式选择只读工具后，可选本轮 UTF-8 文本副本（最多 8 KiB，不保存原始路径/文件名到 SDK，临时别名 chatdemo-selected-input.txt；文件内容不自动发送，工具批准后才回注当前 API）。最多3次顺序 read、4次模型请求，每次随机审批 ID 与准确文件别名绑定，原生一次性原子快照，历史工具卡执行后退出输入区、只允许固定临时文件别名、验证前序全部 call ID/result，禁止任意路径、写入、shell、自动重放。SDK fixture 改为两次真实 read、三轮模型调用；测试经过 Android 构建/真机确认前不得宣称完整通用工作空间。仍保留 v0.0.37 版本号，不作为单独交付。
 
+### 15.3 受控文件生成（内部开发）
+- 固定 SDK `write` 与 `read` 共用工具循环；用户本轮显式选择允许生成文件后才广告 write，最多一次写入新建 chatdemo-output.txt，UTF-8 16 KiB；严格参数/路径校验，显示完整待写文本，单次审批，禁止覆盖源文件、任意路径、shell、edit/applyPatch。读取仍可独立使用。SDK 真正写入临时工作区后读取字节回传，原生与批准内容逐字节核对，成功后存会话私有任务产物。任务记录仅保存 artifact-ready 元数据；用户显式查看/选择复制内容，不自动上传或写入共享目录。任务原始文件和生成文本不是日志，删除会话同步清除；产物按最多24项 journal 保留范围清理。SDK fixture 扩展为两次 read + 一次 write + 第四轮推理与实际输出字节校验，未等同 Android 真机验证。暂未提供 SAF 另存为、任意文件编辑或多格式文档生成。上一阶段 c593716 三项 CI 及 dcaeef5 Android CI 均通过。
+
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
 首个受限工具实验：用户单轮显式选择只读模式（OpenAI Chat Completions SSE、关闭思考/原生搜索），原生 relay 仅透传上游真实 SDK read schema，缓冲完整工具参数，强制唯一调用 read(file_path=chatdemo-runtime-info.txt)，用户单次批准后才转给 SDK；文件在本轮隔离临时 SDK 工作区创建，内容是实际 Node 版本、process.platform/arch。第二次模型 POST 必须含实际 SDK tool result 与对应 call ID，拒绝其他工具/路径/参数，不自动重发，最多2次请求；拒绝/超时/停止结束本轮。工具模式暂缓流式正文至每轮完整校验；不展示未经汇总的多轮 usage/费用；SDK 临时会话不复用普通会话镜像，后续正常聊天按历史匹配决定重建。原生 UI 显示真实批准和结果状态（暂不作为持久工具消息）；Linux fixture 新增真实 SDK read -> 文件结果 -> 第二次模型调用验收，未等同 Android native gate 或真实网关验证。非通用工具、非任意文件访问、非设备控制，PRoot 仍非安全沙箱。原签名、包名、vault、固定 runtime pin 不变。工具调用、用户审批、拒绝、超时及真机回归均须实测。

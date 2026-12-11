@@ -380,3 +380,8 @@
 .workspaceName { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 
 :global(.agent-engine-bar) > span[role=status] { flex:1 1 80px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.toolPreview { max-height:112px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:inherit;margin:0;padding:6px;border:1px solid var(--jelly-edge);border-radius:8px; }
+.workspaceWrite { display:flex;align-items:center;gap:3px;white-space:nowrap;flex:none; }
+
+.taskArtifactText { min-height:100px;max-height:210px;width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--jelly-control);border:1px solid var(--jelly-edge);border-radius:8px; }

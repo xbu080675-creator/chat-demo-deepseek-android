@@ -1,6 +1,6 @@
 import type { MessageStreamEvent, MessageUsage, TextCitation } from '../api/types.js'
 import { throwIfAborted } from '../../utils/abort.js'
-export type HarnessChatRoute = {profileId:string; baseUrl:string; mode:string; model:string; prompt:string; thinking?:boolean; search?:boolean; conversationId?:string; readTool?:boolean; workspaceText?:string}
+export type HarnessChatRoute = {profileId:string; baseUrl:string; mode:string; model:string; prompt:string; thinking?:boolean; search?:boolean; conversationId?:string; readTool?:boolean; workspaceText?:string; writeTool?:boolean}
 type Snapshot={id:string;state:'running'|'done'|'error'|'cancelled';text:string;error:string;thinking?:string;usage?:unknown;citations?:unknown[];finishReason?:string}
 type NativeChat={
   startChat(options:HarnessChatRoute & {requestId:string}):Promise<Snapshot>

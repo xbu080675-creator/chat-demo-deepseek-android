@@ -33,3 +33,13 @@ export async function readHarnessTasks(conversationId:string):Promise<HarnessTas
   if(!native?.taskHistory)throw Error('TASK_HISTORY_UNAVAILABLE')
   return validateHarnessTasks(await native.taskHistory({conversationId}))
 }
+
+/** Explicit user access to an actual, completed task's output. No automatic sharing. */
+export async function readTaskArtifact(conversationId:string,taskId:string):Promise<{name:string;text:string}>{
+  if(!conversationId||!/^[A-Za-z0-9_-]{1,100}$/.test(taskId))throw Error('ARTIFACT_UNAVAILABLE')
+  const native=(window as Window & {Capacitor?:{Plugins?:{ChatDemoHarness?:{readTaskArtifact?:(options:{conversationId:string;taskId:string})=>Promise<unknown>}}}}).Capacitor?.Plugins?.ChatDemoHarness
+  if(!native?.readTaskArtifact)throw Error('ARTIFACT_UNAVAILABLE')
+  const result=await native.readTaskArtifact({conversationId,taskId})
+  if(!object(result)||result.name!=='chatdemo-output.txt'||typeof result.text!=='string'||new TextEncoder().encode(result.text).length>16384)throw Error('ARTIFACT_INVALID')
+  return {name:result.name,text:result.text}
+}

@@ -64,6 +64,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const allStreaming=useChatStore(s=>Object.keys(s.streaming).length>0)
   const [harness,setHarness]=useState<HarnessPlatformInfo|null>(null)
   const [readTool,setReadTool]=useState(false)
+  const [writeTool,setWriteTool]=useState(false)
   const [workspaceText,setWorkspaceText]=useState<WorkspaceText|null>(null)
   const [workspaceReading,setWorkspaceReading]=useState(false)
   const workspacePicker=useRef<HTMLInputElement>(null)
@@ -78,7 +79,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const nativeTools = engine==='direct'&&provider.mode === 'deepseek'
   const zh = useSettings((state) => state.locale === 'zh-CN')
   const canReadTool=android&&engine==='harness'&&provider.mode==='openai'&&provider.deliveryMode!=='buffered'&&!thinking&&!search
-  useEffect(()=>{if(!canReadTool){setReadTool(false);workspaceEpoch.current++;setWorkspaceReading(false);setWorkspaceText(null)}},[canReadTool])
+  useEffect(()=>{if(!canReadTool){setReadTool(false);setWriteTool(false);workspaceEpoch.current++;setWorkspaceReading(false);setWorkspaceText(null)}},[canReadTool])
   const selectWorkspace=async(file:File)=>{
     const epoch=++workspaceEpoch.current;setWorkspaceReading(true);setWorkspaceText(null)
     try{const value=await readWorkspaceText(file);if(epoch===workspaceEpoch.current)setWorkspaceText(value)}
@@ -86,7 +87,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     finally{if(epoch===workspaceEpoch.current)setWorkspaceReading(false)}
   }
   const toolState=currentHarness?.toolState??''
-  const toolLabels:Record<string,[string,string]>={'awaiting-approval':['等待单次批准','Waiting for approval'],running:['SDK 正在读取文件','SDK reading file'],'result-received':['已收到工具结果，继续推理','Tool result received; continuing'],done:['读取工具已完成','Read tool completed'],rejected:['已拒绝读取','Read rejected'],expired:['批准已超时','Approval expired'],cancelled:['读取已取消','Read cancelled'],error:['工具调用失败','Tool call failed'],'not-used':['本轮模型未调用工具','No tool call this turn']}
+  const toolLabels:Record<string,[string,string]>={'awaiting-approval':['等待单次批准','Waiting for approval'],running:['SDK 正在处理文件','SDK processing file'],'result-received':['已收到工具结果，继续推理','Tool result received; continuing'],done:['文件工具已完成','File tool completed'],rejected:['已拒绝读取','Read rejected'],expired:['批准已超时','Approval expired'],cancelled:['读取已取消','Read cancelled'],error:['工具调用失败','Tool call failed'],'not-used':['本轮模型未调用工具','No tool call this turn']}
   const approve=async(allow:boolean)=>{if(!currentHarness?.toolRequestId||!currentHarness.toolApprovalId||!currentHarness.toolPath||approvalBusy)return;setApprovalBusy(true);try{await answerHarnessReadTool(currentHarness.toolRequestId,currentHarness.toolApprovalId,currentHarness.toolPath,allow);setHarness(await readHarnessPlatform())}catch{showToast(zh?'批准已失效，请刷新状态':'Approval expired; refresh state')}finally{setApprovalBusy(false)}}
   const canThink = nativeTools || reasoningModeFor(provider) !== 'none'
   const canSearch = engine==='harness'?searchModeFor(provider)==='openai-web':nativeTools || searchModeFor(provider) !== 'none'
@@ -183,10 +184,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
       return
     }
     // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
-    if (!ensureApiKey() || !sendMessage(sessionId,readTool&&canReadTool,workspaceText?.text)) {
+    if (!ensureApiKey() || !sendMessage(sessionId,readTool&&canReadTool,workspaceText?.text,readTool&&canReadTool&&writeTool)) {
       return
     }
     setReadTool(false)
+    setWriteTool(false)
     clearWorkspace()
     stopReadAloud()
     if (isMobile) {
@@ -215,11 +217,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             setChatEngine('harness')
           }}>{engine==='harness'?'Harness ↔':zh?'普通聊天 ↔':'Direct ↔'}</button>
         <span role="status">{engine==='harness'?(currentHarness?.chatState==='running'?(zh?'正在生成':'Generating'):currentHarness?.sessionKind==='resumed'?(zh?'SDK 会话已恢复':'SDK session resumed'):currentHarness?.sessionKind==='created'?(zh?'SDK 会话已创建':'SDK session created'):(zh?'Harness Agent · 受限工具':'Harness Agent · limited tools')):(zh?'直接 API':'Direct API')}</span>
-        {canReadTool&&!allStreaming&&!importingHistory?<button type="button" className="agent-engine-pill" aria-pressed={readTool} onClick={()=>{if(!readTool&&!window.confirm(zh?'本轮可使用受限只读工具，最多三次读取、四次模型请求；每次读取均需批准，可能计费。':'Allow bounded read tools for this turn, up to three reads and four model requests; every read needs approval and may incur cost.'))return;if(readTool)clearWorkspace();setReadTool(!readTool)}}>{readTool?(zh?'工具已选':'Tools selected'):(zh?'只读工具':'Read tools')}</button>:null}
+        {canReadTool&&!allStreaming&&!importingHistory?<button type="button" className="agent-engine-pill" aria-pressed={readTool} onClick={()=>{if(!readTool&&!window.confirm(zh?'本轮可使用受限只读工具，最多三次工具调用、四次模型请求；每次操作均需批准，可能计费。':'Allow bounded read tools for this turn, up to three tool calls and four model requests; every operation needs approval and may incur cost.'))return;if(readTool){clearWorkspace();setWriteTool(false)}setReadTool(!readTool)}}>{readTool?(zh?'工具已选':'Tools selected'):(zh?'工作区工具':'Workspace tools')}</button>:null}
         {engine==='harness'&&sessionId!==null?<HarnessTaskHistory key={sessionId} conversationId={sessionId} zh={zh}/>:null}
       </div>:null}
-      {engine==='harness'&&toolState&&toolLabels[toolState]&&currentHarness?.chatState==='running'?<div className="agent-tool-card" role="status"><strong>read · {currentHarness?.toolPath==='chatdemo-selected-input.txt'?(zh?'已选文本文件':'Selected text file'):(zh?'运行环境信息':'Runtime information')}</strong><small>{toolLabels[toolState][zh?0:1]}</small>{toolState==='awaiting-approval'&&currentHarness?.chatState==='running'?<><small>{currentHarness?.toolPath==='chatdemo-selected-input.txt'?(zh?'读取你本轮主动选择的文本副本；允许后文件内容会发送给当前模型 API。':'Read a copy of the text you explicitly selected this turn; approval sends its content to the current model API.'):(zh?'读取本轮临时运行环境文件，包含 Node 版本、平台及架构；允许后结果会发送给当前模型 API。':'Read this turn’s temporary runtime file (Node version, platform, architecture); approval sends the result to the model API.')}</small><div><button type="button" disabled={approvalBusy} onClick={()=>void approve(false)}>{zh?'拒绝':'Reject'}</button><button type="button" disabled={approvalBusy} onClick={()=>void approve(true)}>{zh?'允许一次':'Allow once'}</button></div></>:null}</div>:null}
-      {readTool&&canReadTool&&!allStreaming?<div className={styles.workspaceBar}><button type="button" className="agent-engine-pill" disabled={workspaceReading} onClick={()=>workspacePicker.current?.click()}>{workspaceReading?(zh?'读取中':'Reading'):(zh?'选择文本文件':'Choose text file')}</button>{workspaceText?<><span className={styles.workspaceName} title={workspaceText.name}>{workspaceText.name}</span><button type="button" className="agent-engine-pill" onClick={clearWorkspace} aria-label={zh?'移除文件':'Remove file'}>×</button></>:null}<input type="file" hidden ref={workspacePicker} accept=".txt,.md,.csv,.json,.log,.py,.js,.ts,.yaml,.yml,text/*,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void selectWorkspace(file)}}/></div>:null}
+      {engine==='harness'&&toolState&&toolLabels[toolState]&&currentHarness?.chatState==='running'?<div className="agent-tool-card" role="status"><strong>{currentHarness?.toolName==='write'?'write':'read'} · {currentHarness?.toolName==='write'?(zh?'生成文本文件':'Generate text file'):currentHarness?.toolPath==='chatdemo-selected-input.txt'?(zh?'已选文本文件':'Selected text file'):(zh?'运行环境信息':'Runtime information')}</strong><small>{toolLabels[toolState][zh?0:1]}</small>{toolState==='awaiting-approval'&&currentHarness?.chatState==='running'?<><small>{currentHarness?.toolName==='write'?(zh?'将下列完整文本写入新的临时文件，不修改原文件。完成后可在任务记录复制。':'Create a new temporary file with the full text below. Original files are not modified. Copy the result from task history.'):currentHarness?.toolPath==='chatdemo-selected-input.txt'?(zh?'读取你本轮主动选择的文本副本；允许后文件内容会发送给当前模型 API。':'Read a copy of the text you explicitly selected this turn; approval sends its content to the current model API.'):(zh?'读取本轮临时运行环境文件，包含 Node 版本、平台及架构；允许后结果会发送给当前模型 API。':'Read this turn’s temporary runtime file (Node version, platform, architecture); approval sends the result to the model API.')}</small>{currentHarness?.toolName==='write'?<pre className={styles.toolPreview}>{currentHarness.toolPreview??''}</pre>:null}<div><button type="button" disabled={approvalBusy} onClick={()=>void approve(false)}>{zh?'拒绝':'Reject'}</button><button type="button" disabled={approvalBusy} onClick={()=>void approve(true)}>{zh?'允许一次':'Allow once'}</button></div></>:null}</div>:null}
+      {readTool&&canReadTool&&!allStreaming?<div className={styles.workspaceBar}><button type="button" className="agent-engine-pill" disabled={workspaceReading} onClick={()=>workspacePicker.current?.click()}>{workspaceReading?(zh?'读取中':'Reading'):(zh?'选择文本文件':'Choose text file')}</button><label className={styles.workspaceWrite}><input type="checkbox" checked={writeTool} onChange={e=>setWriteTool(e.currentTarget.checked)}/>{zh?'允许生成文件':'Generate file'}</label>{workspaceText?<><span className={styles.workspaceName} title={workspaceText.name}>{workspaceText.name}</span><button type="button" className="agent-engine-pill" onClick={clearWorkspace} aria-label={zh?'移除文件':'Remove file'}>×</button></>:null}<input type="file" hidden ref={workspacePicker} accept=".txt,.md,.csv,.json,.log,.py,.js,.ts,.yaml,.yml,text/*,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void selectWorkspace(file)}}/></div>:null}
       <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
       <div className={styles.textareaWrapper}>
         <textarea

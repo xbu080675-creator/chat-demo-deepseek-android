@@ -22,10 +22,15 @@ final class HarnessProviderProbe implements AutoCloseable {
   private volatile String toolState="",approvalId="";
   private volatile java.util.function.Consumer<String> toolObserver;
   void observeToolState(java.util.function.Consumer<String> observer){toolObserver=observer;}
-  synchronized String[] toolSnapshot(){return new String[]{toolState,approvalId,pendingPath};}
+  synchronized String[] toolSnapshot(){return new String[]{toolState,approvalId,pendingPath,pendingName,"awaiting-approval".equals(toolState)?pendingContent:""};}
   private synchronized void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
   private final Map<String,String> approvedReads=new LinkedHashMap<>();
-  private volatile String pendingPath="";
+  private volatile String pendingPath="",pendingName="",pendingContent="";
+  private static final String OUTPUT_FILE="chatdemo-output.txt";
+  private boolean writeEnabled;
+  private volatile String approvedWrite;
+  void enableWrite(){writeEnabled=true;}
+  String approvedWrite(){return approvedWrite;}
   private boolean selectedFile;
   private static final int MAX_READ_ROUNDS=4;
   private static final String SELECTED_FILE="chatdemo-selected-input.txt";
@@ -33,8 +38,8 @@ final class HarnessProviderProbe implements AutoCloseable {
   private Boolean approval;
   private static final String READ_FILE="chatdemo-runtime-info.txt";
   synchronized boolean decideRead(String id,String path,boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null||id.isEmpty()||!id.equals(approvalId)||!pendingPath.equals(path))return false;approval=allow;notifyAll();return true;}
-  private synchronized void awaitReadApproval(String path)throws Exception{
-    pendingPath=path;approvalId=UUID.randomUUID().toString();approval=null;setToolState("awaiting-approval");
+  private synchronized void awaitReadApproval(String name,String path,String content)throws Exception{
+    pendingName=name;pendingPath=path;pendingContent=content;approvalId=UUID.randomUUID().toString();approval=null;setToolState("awaiting-approval");
     long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
     while(approval==null&&!closed){long left=end-System.nanoTime();if(left<=0)break;wait(Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)));}
     if(closed||!Boolean.TRUE.equals(approval)){setToolState(closed?"cancelled":approval==null?"expired":"rejected");throw new IOException("TOOL_NOT_APPROVED");}
@@ -148,8 +153,9 @@ final class HarnessProviderProbe implements AutoCloseable {
         if(msgs!=null)for(int i=0;i<msgs.length();i++){
           JSONObject m=msgs.optJSONObject(i);if(m==null||!"tool".equals(m.optString("role")))continue;
           String id=m.optString("tool_call_id"),path=approvedReads.get(id);
-          String marker=READ_FILE.equals(path)?"CHATDEMO_RUNTIME_INFO":"CHATDEMO_SELECTED_INPUT";
-          if(path==null||!seen.add(id)||!m.optString("content","").contains(marker))throw new IOException("INVALID_READ_RESULT");
+          String result=m.optString("content","");
+          boolean valid=OUTPUT_FILE.equals(path)?result.contains("Created file")&&result.contains(OUTPUT_FILE):result.contains(READ_FILE.equals(path)?"CHATDEMO_RUNTIME_INFO":"CHATDEMO_SELECTED_INPUT");
+          if(path==null||!seen.add(id)||!valid)throw new IOException("INVALID_TOOL_RESULT");
         }
         if(!seen.equals(approvedReads.keySet())||!"running".equals(toolState))throw new IOException("SDK_READ_RESULT_MISSING");
         setToolState("result-received");
@@ -158,9 +164,9 @@ final class HarnessProviderProbe implements AutoCloseable {
         org.json.JSONArray offered=body.optJSONArray("tools"),allowed=new org.json.JSONArray();
         if(offered!=null)for(int i=0;i<offered.length();i++){
           JSONObject t=offered.optJSONObject(i),fn=t==null?null:t.optJSONObject("function");
-          if(fn!=null&&"function".equals(t.optString("type"))&&"read".equals(fn.optString("name")))allowed.put(t);
+          if(fn!=null&&"function".equals(t.optString("type"))&&("read".equals(fn.optString("name"))||writeEnabled&&approvedWrite==null&&"write".equals(fn.optString("name"))))allowed.put(t);
         }
-        if(allowed.length()!=1)throw new IOException("SDK_READ_TOOL_MISSING");
+        if(allowed.length()!=(writeEnabled&&approvedWrite==null?2:1))throw new IOException("SDK_WORKSPACE_TOOLS_MISSING");
         textBody.put("tools",allowed).put("parallel_tool_calls",false);
       }
     }
@@ -235,17 +241,24 @@ final class HarnessProviderProbe implements AutoCloseable {
         JSONObject tc=calls.getJSONObject(0);if(tc.optInt("index",0)!=0||tc.has("type")&&!"function".equals(tc.optString("type")))throw new IOException("INVALID_TOOL_STREAM");
         tool=true;if(tc.opt("id") instanceof String)id.append(tc.getString("id"));
         JSONObject fn=tc.optJSONObject("function");if(fn!=null){if(fn.opt("name") instanceof String)name.append(fn.getString("name"));if(fn.opt("arguments") instanceof String)args.append(fn.getString("arguments"));}
-        if(id.length()>256||name.length()>64||args.length()>1024)throw new IOException("TOOL_ARGUMENT_LIMIT");
+        if(id.length()>256||name.length()>64||args.length()>65536)throw new IOException("TOOL_ARGUMENT_LIMIT");
       }
     }
     if(!done||finish.isEmpty())throw new IOException("INCOMPLETE_TOOL_STREAM");
     if(tool){
-      if(!"tool_calls".equals(finish)||!"read".contentEquals(name)||!id.toString().matches("[A-Za-z0-9_-]{1,256}"))throw new IOException("TOOL_NOT_ALLOWED");
+      if(!"tool_calls".equals(finish)||!id.toString().matches("[A-Za-z0-9_-]{1,256}"))throw new IOException("TOOL_NOT_ALLOWED");
       JSONObject parameters=new JSONObject(args.toString());
-      String path=parameters.optString("file_path");
-      if(parameters.length()!=1||(!READ_FILE.equals(path)&&!(selectedFile&&SELECTED_FILE.equals(path))))throw new IOException("TOOL_PATH_NOT_ALLOWED");
+      if(!(parameters.opt("file_path") instanceof String))throw new IOException("TOOL_PATH_NOT_ALLOWED");
+      String path=parameters.getString("file_path"),content="";
+      boolean writing="write".contentEquals(name);
+      if(writing){
+        if(!writeEnabled||approvedWrite!=null||!OUTPUT_FILE.equals(path)||parameters.length()!=2||!(parameters.opt("content") instanceof String))throw new IOException("TOOL_WRITE_NOT_ALLOWED");
+        content=parameters.getString("content");
+        if(content.indexOf(0)>=0||content.getBytes(StandardCharsets.UTF_8).length>16384||!StandardCharsets.UTF_8.newEncoder().canEncode(content))throw new IOException("TOOL_WRITE_LIMIT");
+      }else if(!"read".contentEquals(name)||parameters.length()!=1||(!READ_FILE.equals(path)&&!(selectedFile&&SELECTED_FILE.equals(path))))throw new IOException("TOOL_PATH_NOT_ALLOWED");
       if(approvedReads.containsKey(id.toString()))throw new IOException("TOOL_CALL_ID_REUSED");
-      awaitReadApproval(path);approvedReads.put(id.toString(),path);
+      awaitReadApproval(name.toString(),path,content);approvedReads.put(id.toString(),path);
+      if(writing)approvedWrite=content;
       status="tool-forwarded";
     }else{
       if("tool_calls".equals(finish)||text.toString().trim().isEmpty())throw new IOException("EMPTY_TOOL_MODE_REPLY");

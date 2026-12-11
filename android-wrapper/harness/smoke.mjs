@@ -51,17 +51,21 @@ const server = createServer(async (req,res) => {
       const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_read',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
       readFixtureCalls++
       if(readFixtureCalls===1){
-        assert.ok(body.tools.some(t=>t.function?.name==='read'),'upstream read tool advertised')
+        assert.ok(body.tools.some(t=>t.function?.name==='read')&&body.tools.some(t=>t.function?.name==='write'),'upstream read and write tools advertised')
         data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_runtime_read',type:'function',function:{name:'read',arguments:'{"file_path":"chatdemo-runtime-info.txt"}'}}]}))
         data(chunk({},'tool_calls'))
       }else if(readFixtureCalls===2){
         const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_runtime_read')
         assert.ok(result&&JSON.stringify(result.content).includes('CHATDEMO_RUNTIME_INFO'),'real upstream tool result')
         data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_selected_read',type:'function',function:{name:'read',arguments:'{"file_path":"chatdemo-selected-input.txt"}'}}]}));data(chunk({},'tool_calls'))
-      }else{
-        assert.equal(readFixtureCalls,3)
+      }else if(readFixtureCalls===3){
         const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_selected_read')
         assert.ok(result&&JSON.stringify(result.content).includes('CHATDEMO_SELECTED_INPUT')&&JSON.stringify(result.content).includes('workspace-fixture-内容'),'real selected text result')
+        data(chunk({role:'assistant',tool_calls:[{index:0,id:'call_output_write',type:'function',function:{name:'write',arguments:JSON.stringify({file_path:'chatdemo-output.txt',content:'真实输出 fixture\n'})}}]}));data(chunk({},'tool_calls'))
+      }else{
+        assert.equal(readFixtureCalls,4)
+        const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='call_output_write')
+        assert.ok(result&&JSON.stringify(result.content).includes('Created file')&&JSON.stringify(result.content).includes('chatdemo-output.txt'),'real SDK write result')
         data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))
       }
       res.write('data: [DONE]\n\n');res.end();return
@@ -171,12 +175,13 @@ try {
       let text='';const timeout=setTimeout(()=>child.kill('SIGKILL'),120000)
       child.stdout.on('data',chunk=>{if(text.length<1048576)text+=chunk.toString('utf8')})
       child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timeout);code===0?ok(text):fail(Error('SDK read tool fixture failed: '+code))})
-      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,workspaceText:'workspace-fixture-内容',prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Read the runtime information and selected text files.'}]})}))
+      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,writeTool:true,workspaceText:'workspace-fixture-内容',prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Read the runtime information and selected text files.'}]})}))
     })
-    assert.equal(readFixtureCalls,3)
+    assert.equal(readFixtureCalls,4)
+    assert.equal(Buffer.from(toolOutput.match(/CHATDEMO_OUTPUT_FILE ([A-Za-z0-9+/=]+)/)[1],'base64').toString('utf8'),'真实输出 fixture\n')
     assert.match(toolOutput,/CHATDEMO_REAL_API_PASS/)
     assert.equal(Buffer.from(toolOutput.match(/CHATDEMO_CHAT_RESULT ([A-Za-z0-9+/=]+)/)[1],'base64').toString('utf8'),marker)
-    console.log('actual SDK read tool -> two real files -> third model round PASS')
+    console.log('actual SDK read/write tools -> two inputs -> verified generated file -> fourth model round PASS')
     for (const transcript of receivedPrompts.slice(4,6)) {
       assert.ok(transcript.includes('中文上下文'))
       assert.ok(transcript.includes('fixture answer'))
