@@ -33,6 +33,8 @@ export function HarnessSettings() {
     idle: ['等待初始化', 'Waiting for initialization'],
     verifying: ['验证运行时清单', 'Verifying runtime manifest'],
     installing: ['安装完整运行时', 'Installing complete runtime'],
+    'copying-links': ['复制兼容文件（替代硬链接）', 'Materializing hardlink copies'],
+    'creating-links': ['创建符号链接', 'Creating symbolic links'],
     starting: ['启动 PRoot 与 Node', 'Starting PRoot and Node'],
     'sdk-smoke': ['运行真实 SDK 双协议自测', 'Running real SDK two-protocol smoke'],
     'smoke-passed': ['双协议自测通过', 'Both protocol checks passed'],
@@ -40,6 +42,7 @@ export function HarnessSettings() {
     cancelled: ['已取消', 'Cancelled'],
   }
   const stage = platform?.runtimeState
+  const byteProgress = stage === 'installing' || stage === 'copying-links'
   const stageLabel = stage ? stages[stage]?.[zh ? 0 : 1] ?? stage : (zh ? '读取中' : 'Reading')
   return <><section className={styles.section}>
     <strong>Harness · {zh ? '接入预检' : 'Integration preflight'}</strong>
@@ -67,8 +70,8 @@ export function HarnessSettings() {
       {typeof platform.availableBytes === 'number' ? <small>{zh ? '应用所在分区可用空间：' : 'Available app-volume space: '}{(platform.availableBytes / 1073741824).toFixed(2)} GiB</small> : null}
       {platform.bundled ? <>
         {platform.busy ? <>
-          <progress value={stage === 'installing' && platform.totalBytes ? platform.completedBytes ?? 0 : undefined} max={stage === 'installing' && platform.totalBytes ? platform.totalBytes : undefined}/>
-          <small>{stageLabel}{stage === 'installing' && platform.totalBytes ? ' · '+Math.floor((platform.completedBytes ?? 0)*100/platform.totalBytes)+'%' : ''}</small>
+          <progress value={byteProgress && platform.totalBytes ? platform.completedBytes ?? 0 : undefined} max={byteProgress && platform.totalBytes ? platform.totalBytes : undefined}/>
+          <small>{stageLabel}{byteProgress && platform.totalBytes ? ' · '+Math.floor((platform.completedBytes ?? 0)*100/platform.totalBytes)+'%' : ''}</small>
           <button type="button" onClick={async () => {
             try { setPlatform(await cancelHarnessCheck()) }
             catch { setPlatformStatus(zh ? '取消失败' : 'Cancel failed') }
@@ -79,7 +82,7 @@ export function HarnessSettings() {
           catch { setPlatformStatus(zh ? '无法开始运行时检查' : 'Unable to start runtime check') }
           finally { setChecking(false) }
         }}>{zh ? '安装并启动完整 Harness 自测' : 'Install and start full Harness self-test'}</button>}
-        {platform.detail ? <small role="status">{platform.detail}</small> : null}
+        {platform.detail ? <small role="status" style={{overflowWrap: "anywhere", userSelect: "text"}}>{platform.detail}</small> : null}
         <small>{zh ? '自测通过才证明本机 SDK 能运行；用户 API、真实工具与完整 Agent 界面仍未开放。' : 'A passed smoke proves local SDK execution only; user API, real tools and full Agent UI remain disabled.'}</small>
       </> : <small>{zh ? '此 APK 未打包运行时，或设备不支持 ARM64 / Android 8+。' : 'Runtime not bundled, or device lacks ARM64 / Android 8+ support.'}</small>}
     </> : null}
