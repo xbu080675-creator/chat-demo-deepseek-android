@@ -81,6 +81,24 @@ public class HarnessProviderRelayTest {
     approvedFirstRound();Reply response=send(continuation("call_read","file not found"));
     assertEquals(400,response.status);assertTrue(response.body.contains("INVALID_TOOL_RESULT"));assertEquals("INVALID_TOOL_RESULT",probe.diagnosticCode());assertEquals(1,remote.getRequestCount());
   }
+  @Test public void emptySpeculativeConnectionDoesNotAbortApprovedRound()throws Exception{
+    approvedFirstRound();
+    try(Socket ignored=new Socket("127.0.0.1",config.getInt("port"))){}
+    remote.enqueue(sse(obj("{\"role\":\"assistant\",\"content\":\"Node fixture answer\"}"),"stop"));
+    assertEquals(200,send(continuation("call_read","CHATDEMO_RUNTIME_INFO")).status);
+    assertTrue(probe.succeeded());assertEquals(2,remote.getRequestCount());
+  }
+  @Test public void malformedJsonHasSpecificDiagnosticAndDoesNotForward()throws Exception{
+    approvedFirstRound();
+    try(Socket sock=new Socket("127.0.0.1",config.getInt("port"))){
+      sock.setSoTimeout(5000);
+      String request="POST /openai/v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "+config.getString("token")+"\r\nContent-Length: 1\r\n\r\n{";
+      sock.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));sock.getOutputStream().flush();
+      String reply=new String(sock.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
+      assertTrue(reply.contains("SDK_JSON_INVALID"));assertEquals("SDK_JSON_INVALID",probe.diagnosticCode());
+    }
+    assertEquals(1,remote.getRequestCount());
+  }
   @Test public void nonTextBlocksNeverPass()throws Exception{
     try{HarnessProviderProbe.toolResultText(new JSONArray().put(obj("{\"type\":\"image_url\",\"image_url\":{\"url\":\"example\"}}")));fail("image accepted");}catch(IOException e){assertEquals("INVALID_TOOL_RESULT_FORMAT",e.getMessage());}
     assertEquals("plain",HarnessProviderProbe.toolResultText("plain"));
