@@ -21,7 +21,7 @@ export const ProviderSettings = () => {
   const [savingProfile, setSavingProfile] = useState(false)
   const disabled = streaming || uploading || loadingModels || savingProfile
   return <section className={styles.section}>
-    <strong>{zh ? '已保存的 API 档案' : 'Saved API profiles'}</strong>
+    <strong>{zh ? '连接档案' : 'Connection profiles'}</strong>
     <label>{zh ? '当前 API' : 'Current API'}
       <select disabled={disabled} value={adding ? '' : active} onChange={async e => {
         const selected = e.target.value
@@ -37,16 +37,16 @@ export const ProviderSettings = () => {
     </label>
     <small>{zh ? '切换档案会同时切换地址、密钥、模型和价格。生成或上传期间不可切换。' : 'Switches endpoint, key, model and prices together. Switching is disabled during generation or uploads.'}</small>
     <small>{usesSystemKeyVault() ? (zh ? '系统密钥库：Android Keystore · AES-256-GCM 加密保存。应用卸载或系统密钥丢失后需要重新录入。' : 'System vault: Android Keystore · AES-256-GCM at rest. Re-enter keys after uninstall or key loss.') : (zh ? '浏览器版本不提供 Android 系统密钥库。' : 'Android system vault is unavailable in browsers.')}</small>
-    {!adding ? <button type="button" disabled={disabled} onClick={async () => {
+    <div className="provider-actions"><button type="button" data-action="secondary" disabled={disabled} onClick={()=>setAdding(!adding)}>{adding?(zh?'取消新建':'Cancel'):(zh?'+ 新建档案':'Add profile')}</button>{!adding ? <QuotaCheck key={active} disabled={disabled} zh={zh} /> : null}</div>
+    <details className="provider-danger"><summary>{zh?'档案管理':'Manage profile'}</summary>{!adding ? <button type="button" data-action="danger" disabled={disabled} onClick={async () => {
       if (window.confirm(zh ? '删除当前 API 档案及保存的密钥？历史聊天不会删除。' : 'Delete this API profile and its saved key? Chat history will remain.')) {
         setSavingProfile(true)
         try { stopReadAloud(); await deleteActiveApiProfile(); setProfileError('') }
         catch (error) { setProfileError(error instanceof Error ? error.message : String(error)) }
         finally { setSavingProfile(false) }
       }
-    }}>{zh ? '删除当前 API 档案' : 'Delete current API profile'}</button> : <button type="button" disabled={disabled} onClick={() => setAdding(false)}>{zh ? '取消新建' : 'Cancel new profile'}</button>}
+    }}>{zh ? '删除当前 API 档案' : 'Delete current API profile'}</button> : null}</details>
     {profileError ? <small role="alert">{profileError}</small> : null}
-    {!adding ? <QuotaCheck key={active} disabled={disabled} zh={zh} /> : null}
     <ProviderEditor key={active + ':' + adding} adding={adding} profileBusy={savingProfile} onBusy={setLoadingModels} onSaved={() => setAdding(false)} />
   </section>
 }
@@ -198,6 +198,7 @@ const ProviderEditor = ({ adding, profileBusy, onBusy, onSaved }: { adding: bool
         {filtered.length > 500 ? <small>{zh ? '仅显示前 500 项，请搜索缩小范围' : 'First 500 shown; search to narrow down'}</small> : null}
       </> : null}
       <label>Model ID<input disabled={disabled} value={model} onChange={e => setModel(e.target.value)} placeholder={zh ? '从列表选择或手动输入' : 'Select or enter manually'} autoComplete="off" /></label>
+      <details className="provider-fold"><summary>{zh?'费用与账单':'Costs & billing'}</summary>
       {mode !== 'deepseek' ? <>
         <label>{zh ? '服务商账单适配（实验）' : 'Provider billing adapter (experimental)'}
           <select disabled={disabled} value={billingAdapter} onChange={e => setBillingAdapter(e.target.value as BillingAdapter)}>
@@ -223,7 +224,8 @@ const ProviderEditor = ({ adding, profileBusy, onBusy, onSaved }: { adding: bool
         </label>)}
         <small>{zh ? '不填缓存单价则按普通输入价估算；填写后如果 API 缺少相应 Token 明细，将不显示费用。' : 'Blank cache price uses regular input price. If a cache price is set but corresponding counts are missing, no estimate is shown.'}</small>
       </> : null}
-      {mode !== 'deepseek' ? <>
+      </details>
+      {mode !== 'deepseek' ? <details className="provider-fold"><summary>{zh?'高级协议与模型能力':'Advanced protocol & capabilities'}</summary>
         <label>{zh ? '回复传输模式' : 'Response delivery'}
           <select disabled={disabled} value={deliveryMode} onChange={e => setDeliveryMode(e.target.value === 'buffered' ? 'buffered' : 'stream')}>
             <option value="stream">{zh ? '真实流式（SSE）' : 'Live streaming (SSE)'}</option>
@@ -266,8 +268,8 @@ const ProviderEditor = ({ adding, profileBusy, onBusy, onSaved }: { adding: bool
           </select>
         </label>
         <small>{zh ? '仅在聊天按钮开启时发送对应参数；需中转站及模型实际支持，不支持会返回接口错误。搜索不是客户端本地搜索。' : 'Parameters are sent only when enabled in chat. The provider and model must support them; search is server-side.'}</small>
-      </> : null}
-      <button type="button" disabled={disabled || !model.trim() || (!key.trim() && !(sameEndpoint && savedKey))} onClick={save}>{zh ? '保存 API 与模型' : 'Save API and model'}</button>
+      </details> : null}
+      <button type="button" data-action="primary" disabled={disabled || !model.trim() || (!key.trim() && !(sameEndpoint && savedKey))} onClick={save}>{zh ? '保存 API 与模型' : 'Save API and model'}</button>
       <small role="status" aria-live="polite">{status || (zh ? '先填写地址和密钥，获取列表后选择模型。切换地址不会自动发送旧密钥；通用接口目前仅支持纯文本；附件、专属语音服务和续写不是通用协议能力。' : 'Enter the URL and key, load the list and select a model. Old keys are not sent to new endpoints; generic APIs currently support text only; attachments, proprietary voice services and prefill are not portable.')}</small>
     </section>
   )

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { DeviceAccessSettings } from './DeviceAccessSettings.js'
 import { readHarnessPlatform, startHarnessCheck, cancelHarnessCheck, startProviderCheck, type HarnessPlatformInfo } from '../../services/harness/platform.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { useSettings, setChatEngine } from '../../services/settings.js'
@@ -115,5 +114,5 @@ export function HarnessSettings() {
         <small>{zh ? '本地自测证明运行时可用；真实 API 测试单独验证 SDK 网络闭环，不开放任意 Agent 工具。' : 'Local smoke verifies runtime; the separate real API test checks the SDK network path, not unrestricted Agent tools.'}</small>
       </> : <small>{zh ? '此 APK 未打包运行时，或设备不支持 ARM64 / Android 8+。' : 'Runtime not bundled, or device lacks ARM64 / Android 8+ support.'}</small>}
     </> : null}
-  </section><DeviceAccessSettings zh={zh}/></>
+  </section></>
 }

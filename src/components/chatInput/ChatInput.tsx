@@ -187,7 +187,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           aria-label={zh?'切换聊天引擎':'Switch chat engine'}
           onClick={()=>{if(engine==='harness'){setChatEngine('direct');return}
             if(!harness?.bundled||harness.runtimeState!=='smoke-passed'||provider.mode==='deepseek'||provider.deliveryMode==='buffered'){
-              showToast(zh?'请先完成 Harness 自测并选择兼容 SSE API':'Complete Harness check and select an SSE-compatible API');openSettings('data');return}
+              showToast(zh?'请先完成 Harness 自测并选择兼容 SSE API':'Complete Harness check and select an SSE-compatible API');openSettings('harness');return}
             setChatEngine('harness')
           }}>{engine==='harness'?'Harness ↔':zh?'普通聊天 ↔':'Direct ↔'}</button>
         <span role="status">{engine==='harness'?(currentHarness?.chatState==='running'?(zh?'正在生成':'Generating'):currentHarness?.sessionKind==='resumed'?(zh?'SDK 会话已恢复':'SDK session resumed'):currentHarness?.sessionKind==='created'?(zh?'SDK 会话已创建':'SDK session created'):(zh?'Agent 文本模式':'Agent text mode')):(zh?'直接 API':'Direct API')}</span>

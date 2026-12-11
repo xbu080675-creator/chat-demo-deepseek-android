@@ -17,6 +17,7 @@ export const Modal = ({
   className,
   mainClassName,
   onClose,
+  onBack,
 }: {
   title: ReactNode
   children?: ReactNode
@@ -27,6 +28,7 @@ export const Modal = ({
   /** 内容区的 class */
   mainClassName?: string
   onClose: () => void
+  onBack?: () => void
 }) => {
   const t = useTranslate()
   const titleId = useId()
@@ -34,7 +36,7 @@ export const Modal = ({
   const overlayRef = useRef<HTMLDivElement>(null)
   const mobile = useIsMobile()
   const close = useAnimatedClose(contentRef, onClose, mobile ? 'down' : 'center')
-  useOverlayBack(true, close, 100)
+  useOverlayBack(true, onBack ?? close, 100)
   useSwipeDismiss(contentRef, mobile, 'down', onClose, overlayRef)
 
   return createPortal(

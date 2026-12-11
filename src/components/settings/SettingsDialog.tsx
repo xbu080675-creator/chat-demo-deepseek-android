@@ -1,13 +1,11 @@
 import clsx from 'clsx'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconDarkOutline16,
-  IconDataOutline16,
   IconDownloadOutline16,
   IconFollowsystemOutline16,
   IconLightOutline16,
   IconLoadingOutline16,
-  IconSettingsOutline16,
   IconUploadOutline14,
 } from '../base/icons.js'
 import {
@@ -33,6 +31,11 @@ import { Select } from '../base/Select.js'
 import { showToast } from '../base/toastState.js'
 import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
 import { ProviderSettings } from './ProviderSettings.js'
+import { DeviceAccessSettings } from './DeviceAccessSettings.js'
+import { AppearanceSettings } from './AppearanceSettings.js'
+import { APP_VERSION } from '../../services/updates.js'
+import { openSettings } from './settingsDialogState.js'
+import './settings-hub.css'
 import { HarnessSettings } from './HarnessSettings.js'
 import { UpdateSettings } from './UpdateSettings.js'
 import styles from './Settings.module.css'
@@ -47,94 +50,55 @@ export const SettingsDialog = () => {
   return open ? <SettingsContent historyImport={historyImport} /> : null
 }
 
-const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode }[] = [
-  {
-    value: 'general',
-    label: 'settingDialogAsideGeneralOptionLabel',
-    icon: <IconSettingsOutline16 />,
-  },
-  { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
+type Page = Exclude<SettingsSection,'home'|'data'|'general'>
+const groups: {id:Page; zh:string; en:string; sub:string; enSub:string; icon:string}[]=[
+  {id:'provider',zh:'模型与 API',en:'Models & API',sub:'连接档案、模型、协议与费用',enSub:'Profiles, models, protocols and costs',icon:'api'},
+  {id:'harness',zh:'Harness 与 Agent',en:'Harness & Agent',sub:'执行引擎、运行环境与诊断',enSub:'Engine, runtime and diagnostics',icon:'agent'},
+  {id:'appearance',zh:'个性化',en:'Appearance',sub:'主题、大肥鱼与美化资源包',enSub:'Theme, mascot and art packs',icon:'art'},
+  {id:'preferences',zh:'通用偏好',en:'Preferences',sub:'语言、朗读和位置',enSub:'Language, voice and location',icon:'settings'},
+  {id:'privacy',zh:'安全与设备',en:'Security & device',sub:'系统密钥库、Shizuku、后台保护',enSub:'Vault, Shizuku and background protection',icon:'shield'},
+  {id:'history',zh:'数据与备份',en:'Data & backups',sub:'聊天记录、导入导出与清理',enSub:'History, import, export and cleanup',icon:'data'},
+  {id:'about',zh:'关于与更新',en:'About & updates',sub:'版本、诊断、开源及素材许可',enSub:'Version, diagnostics and licenses',icon:'info'},
 ]
-
-const SettingsContent = ({
-  historyImport,
-}: {
-  historyImport: ReturnType<typeof useHistoryImport>
-}) => {
-  const t = useTranslate()
-  // 打开时按调用方指定的分组选中，之后在弹窗内切换
-  const [section, setSection] = useState(() => useSettingsDialog.getState().section)
-  const historyDelete = useHistoryDelete()
-  const replacingHistory = useChatStore((state) => state.importingHistory)
-  const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
-  return (
-    <>
-      <Modal
-        title={t('settings')}
-        closable
-        className={styles.dialog}
-        mainClassName={styles.dialogMain}
-        onClose={() => {
-          if (!historyDelete.busy) {
-            historyImport.dismiss()
-            closeSettings()
-          }
-        }}
-      >
-        <div role="tablist" className={styles.navigation}>
-          {sections.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              role="tab"
-              aria-selected={section === item.value}
-              className={clsx(styles.navItem, section === item.value && styles.navItemActive)}
-              onClick={() => setSection(item.value)}
-            >
-              {item.icon}
-              {t(item.label)}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" className={styles.content}>
-          {section === 'general' ? (
-            <>
-              <ThemeSetting />
-              <LocaleSetting />
-              <TtsVoiceSetting />
-              <LocationSetting />
-              <LocationPrivacyNote />
-              <UpdateSettings />
-            </>
-          ) : (
-            <>
-              <ProviderSettings />
-              <HarnessSettings />
-              <ImportHistory historyImport={historyImport} disabled={historyBusy} />
-              <ExportHistory disabled={historyBusy} />
-              <SettingCell
-                label={t('deleteAllSessions')}
-                status={null}
-                action={
-                  <Button
-                    variant="dangerOutlined"
-                    size="m"
-                    className={styles.cellButton}
-                    disabled={historyBusy}
-                    onClick={historyDelete.open}
-                  >
-                    {t('delete')}
-                  </Button>
-                }
-              />
-            </>
-          )}
-        </div>
-      </Modal>
-      {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
-      {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
-    </>
-  )
+const glyphs:Record<string,string>={api:'M4 5h16v14H4z M8 9h8 M8 13h5',agent:'M4 6h16v12H4z M8 10l3 2-3 2 M13 14h3',art:'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.5 1.5 1.5 0 0 1 1-2.5h2a4 4 0 0 0 4-4c0-4-4-8-9-8z M7 10h.01 M12 7h.01 M17 10h.01',settings:'M4 7h16 M4 12h16 M4 17h16 M9 4v6 M15 9v6 M8 14v6',shield:'M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M8 12l3 3 5-6',data:'M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0z M4 6c0 4 16 4 16 0 M4 12c0 4 16 4 16 0',info:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 11v6 M12 7h.01'}
+const HubIcon=({name}:{name:string})=><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={glyphs[name]}/></svg>
+const SettingsContent = ({historyImport}:{historyImport:ReturnType<typeof useHistoryImport>}) => {
+  const t=useTranslate()
+  const zh=useSettings(s=>s.locale==='zh-CN')
+  const route=useSettingsDialog(s=>s.section)
+  const section=route==='data'?'provider':route==='general'?'home':route
+  const page=groups.find(g=>g.id===section)
+  const engine=useSettings(s=>s.chatEngine)
+  const model=useSettings(s=>s.provider.model)
+  const hasKey=useSettings(s=>Boolean(s.apiKey))
+  const historyDelete=useHistoryDelete()
+  const replacingHistory=useChatStore(s=>s.importingHistory)
+  const historyBusy=historyImport.busy||historyDelete.busy||replacingHistory
+  const contentRef=useRef<HTMLDivElement>(null)
+  useEffect(()=>{contentRef.current?.scrollTo(0,0)},[section])
+  const dismiss=()=>{if(!historyDelete.busy){historyImport.dismiss();closeSettings()}}
+  return <>
+    <Modal title={page?(zh?page.zh:page.en):t('settings')} closable className={clsx(styles.dialog,'settings-hub')} mainClassName={styles.dialogMain} onClose={dismiss} onBack={section==='home'?undefined:()=>{if(!historyDelete.busy)openSettings('home')}}>
+      <div ref={contentRef} className={clsx(styles.content,'settings-hub-content')}>
+        {section==='home'?<>
+          <div className="settings-overview"><div className="settings-overview-mark"><HubIcon name="agent"/></div><div><strong>{zh?'AI 工作空间':'AI workspace'}</strong><small>{engine==='harness'?'Harness · '+(zh?'文本模式':'Text mode'):(zh?'普通聊天':'Direct chat')} · v{APP_VERSION}</small><small>{hasKey?model:(zh?'尚未配置 API':'API not configured')}</small></div></div>
+          <div className="settings-menu">{groups.map(g=><button key={g.id} type="button" className="settings-entry" onClick={()=>openSettings(g.id)}><span className="settings-entry-icon"><HubIcon name={g.icon}/></span><span className="settings-entry-text"><strong>{zh?g.zh:g.en}</strong><small>{zh?g.sub:g.enSub}</small></span><span aria-hidden="true" className="settings-chevron">›</span></button>)}</div>
+        </>:<>
+          <button className="settings-return" type="button" onClick={()=>openSettings('home')}>‹ {zh?'全部设置':'All settings'}</button>
+          {page?<p className="settings-page-desc">{zh?page.sub:page.enSub}</p>:null}
+          {section==='provider'?<ProviderSettings/>:null}
+          {section==='harness'?<HarnessSettings/>:null}
+          {section==='appearance'?<><ThemeSetting/><AppearanceSettings/></>:null}
+          {section==='preferences'?<><LocaleSetting/><TtsVoiceSetting/><LocationSetting/><LocationPrivacyNote/></>:null}
+          {section==='privacy'?<><div className="settings-note"><strong>{zh?'凭据保护':'Credential protection'}</strong><small>{zh?'Android Keystore 加密保存；卸载或清除数据可能丢失密钥。':'Android Keystore encrypted storage; uninstall or data clearing may remove keys.'}</small></div><DeviceAccessSettings zh={zh}/><UpdateSettings part="background"/></>:null}
+          {section==='history'?<><ImportHistory historyImport={historyImport} disabled={historyBusy}/><ExportHistory disabled={historyBusy}/><div className="settings-danger-zone"><SettingCell label={t('deleteAllSessions')} status={null} action={<Button variant="dangerOutlined" size="m" className={styles.cellButton} disabled={historyBusy} onClick={historyDelete.open}>{t('delete')}</Button>}/></div></>:null}
+          {section==='about'?<><UpdateSettings part="about"/><div className="settings-note"><strong>{zh?'美术资源与许可':'Artwork & licenses'}</strong><small>{zh?'大肥鱼为非官方社区形象，内置素材遵循 CC BY-NC-SA 4.0；第三方资源包适用其独立授权。':'Unofficial community mascot, bundled art under CC BY-NC-SA 4.0. Imported packs retain their own licenses.'}</small><a href="./mascot/ATTRIBUTION.md" target="_blank" rel="noreferrer">{zh?'内置素材完整署名':'Bundled artwork attribution'}</a></div></>:null}
+        </>}
+      </div>
+    </Modal>
+    {historyImport.file?<ImportConfirm historyImport={historyImport}/>:null}
+    {historyDelete.opened?<DeleteAllConfirm historyDelete={historyDelete}/>:null}
+  </>
 }
 
 /** 删除确认保留在设置之上；失败可重试，成功只关闭确认弹窗。 */
