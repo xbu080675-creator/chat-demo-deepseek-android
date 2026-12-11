@@ -31,6 +31,10 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile boolean running, cancelled;
   private volatile Process process;
   private volatile String result = "not-tested";
+  private volatile Path verifiedRoot;
+  private volatile HarnessApiRelay relay;
+  private volatile boolean realRunning;
+  private volatile String realState="idle", realResponse="", realDetail="";
 
   private boolean bundled() {
     if (Build.VERSION.SDK_INT < 26 || !Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")) return false;
@@ -48,7 +52,12 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("runtimeState", bundled() ? phase : "not-packaged");
     out.put("bundled", bundled());
     out.put("canExecute", false);
-    out.put("busy", running);
+    out.put("busy", running && !realRunning);
+    out.put("realBusy", realRunning);
+    out.put("realReady", verifiedRoot!=null && !running);
+    out.put("realState", realState);
+    out.put("realResponse", realResponse);
+    out.put("realDetail", realDetail);
     out.put("completedBytes", done);
     out.put("totalBytes", total);
     out.put("result", result);
@@ -61,6 +70,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   @PluginMethod public synchronized void installAndCheck(PluginCall call) {
     if (!bundled()) { call.reject("ARM64 runtime unavailable (Android 8+ required)"); return; }
     if (!CHECK_ACTIVE.compareAndSet(false,true)) { call.reject("Runtime operation already active"); return; }
+    verifiedRoot=null; realResponse=""; realState="idle"; realDetail="";
     running = true; cancelled = false; done = 0; total = 0; phase = "verifying"; detail = ""; operation = "open-bundle"; guestPath = ""; result = "not-tested";
     new Thread(this::runFixedCheck, "harness-runtime-check").start();
     call.resolve(snapshot());
@@ -70,6 +80,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   private void stop() {
     cancelled = true;
+    HarnessApiRelay activeRelay=relay; if(activeRelay!=null)activeRelay.close();
     Process p = process;
     if (p != null) p.destroyForcibly();
   }
@@ -223,9 +234,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
   }
 
-  private void runFixedCheck() {
-    try {
-      Path root=install(); ensureActive(); phase="starting"; step("prepare-proot","");
+  private ProcessBuilder guestProcess(Path root,String script) throws IOException {
       File lib=new File(getContext().getApplicationInfo().nativeLibraryDir);
       File tmp=new File(getContext().getCacheDir(),"harness-proot");
       require(tmp.isDirectory() || tmp.mkdirs(),"temporary directory unavailable");
@@ -241,11 +250,17 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         "-w","/opt/chatdemo/harness","/usr/bin/env","-i","HOME=/tmp","TMPDIR=/tmp","USER=harness",
         "LANG=C.UTF-8","DSH_TELEMETRY_DISABLED=1",
         "PATH=/opt/chatdemo/harness/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
-        "/usr/local/bin/node","/opt/chatdemo/android-check/smoke.mjs","/opt/chatdemo/harness"));
+        "/usr/local/bin/node","/opt/chatdemo/android-check/"+script,"/opt/chatdemo/harness"));
       ProcessBuilder pb=new ProcessBuilder(args).redirectErrorStream(true);
       Map<String,String> env=pb.environment();
       env.clear(); env.put("PATH","/system/bin"); env.put("PROOT_TMP_DIR",tmp.getAbsolutePath());
       env.put("PROOT_LOADER",new File(lib,"libproot-loader.so").getAbsolutePath());
+      return pb;
+  }
+  private void runFixedCheck() {
+    try {
+      Path root=install(); ensureActive(); phase="starting"; step("prepare-proot","");
+      ProcessBuilder pb=guestProcess(root,"smoke.mjs");
       ensureActive(); step("start-native-proot",""); Process child=pb.start(); process=child; if(cancelled) child.destroyForcibly();
       phase="sdk-smoke"; step("run-fixed-sdk-fixture","");
       final boolean[] markers=new boolean[2];
@@ -274,7 +289,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       reader.join(5000); ensureActive();
       require(!reader.isAlive() && child.exitValue()==0 && markers[0] && markers[1],
         "SDK smoke exit "+child.exitValue()+" "+diagnostic[0]+" (OpenAI="+markers[0]+", Anthropic="+markers[1]+")");
-      phase="smoke-passed"; result="both-protocols-passed";
+      verifiedRoot=root; phase="smoke-passed"; result="both-protocols-passed";
     } catch(Exception e) {
       String failedPhase=phase;
       phase=cancelled?"cancelled":"error";
@@ -293,6 +308,69 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       result="not-passed";
     } finally {
       Process p=process; if(p!=null && p.isAlive()) p.destroyForcibly(); process=null; running=false; CHECK_ACTIVE.set(false);
+    }
+  }
+
+  @PluginMethod public synchronized void runText(PluginCall call) {
+    Path root=verifiedRoot;
+    if(root==null || !result.equals("both-protocols-passed")) { call.reject("RUNTIME_NOT_VERIFIED"); return; }
+    String id=call.getString("profileId",""), mode=call.getString("mode",""), base=call.getString("baseUrl",""),
+      model=call.getString("model",""), prompt=call.getString("prompt","");
+    if(id.isEmpty()||id.length()>256||prompt.trim().isEmpty()||prompt.getBytes(StandardCharsets.UTF_8).length>32768) {
+      call.reject("INVALID_INPUT"); return;
+    }
+    if(!CHECK_ACTIVE.compareAndSet(false,true)) { call.reject("Runtime operation already active"); return; }
+    running=true; realRunning=true; cancelled=false; realState="starting"; realResponse=""; realDetail="";
+    new Thread(()->runUserText(root,id,mode,base,model,prompt),"harness-user-text").start();
+    call.resolve(snapshot());
+  }
+  private void runUserText(Path root,String id,String mode,String base,String model,String prompt) {
+    HarnessApiRelay local=null;
+    try {
+      ensureActive();
+      ChatDemoVaultPlugin.Route route=ChatDemoVaultPlugin.activeRoute(getContext(),id,mode,base,model);
+      local=new HarnessApiRelay(route); relay=local; local.start(); ensureActive();
+      Process child=guestProcess(root,"run-user-text.mjs").start(); process=child;
+      if(cancelled)child.destroyForcibly();
+      org.json.JSONObject input=new org.json.JSONObject();
+      input.put("base",local.base);input.put("token",local.token);input.put("protocol",mode.equals("anthropic")?"anthropic-messages":"openai-completions");
+      input.put("model",model);input.put("prompt",prompt);
+      try(OutputStream out=child.getOutputStream()) { out.write(input.toString().getBytes(StandardCharsets.UTF_8)); }
+      final String[] answer={null};
+      Thread reader=new Thread(()->{
+        try(InputStream in=child.getInputStream()) {
+          ByteArrayOutputStream line=new ByteArrayOutputStream();boolean overflow=false;int ch;
+          while((ch=in.read())!=-1) {
+            if(ch=='\n') {
+              if(!overflow) {
+                String s=new String(line.toByteArray(),StandardCharsets.UTF_8);
+                if(s.equals("CHATDEMO_SDK_READY")) realState="requesting";
+                else if(s.startsWith("CHATDEMO_RESULT ") && answer[0]==null) {
+                  byte[] raw=android.util.Base64.decode(s.substring(16),android.util.Base64.DEFAULT);
+                  if(raw.length<=256*1024)answer[0]=new String(raw,StandardCharsets.UTF_8);
+                }
+              }
+              line.reset();overflow=false;
+            } else if(line.size()<360000)line.write(ch);else overflow=true;
+          }
+        } catch(Exception ignored){}
+      },"harness-user-result");
+      reader.setDaemon(true);reader.start();
+      if(!child.waitFor(240,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("SDK_TIMEOUT");}
+      reader.join(5000);ensureActive();
+      if(reader.isAlive()||child.exitValue()!=0||answer[0]==null||!local.sent()||!local.status().equals("response-complete"))
+        throw new IOException("SDK_REQUEST_FAILED");
+      realResponse=answer[0];realState="completed";
+    } catch(Exception e) {
+      realState=cancelled?"cancelled":"error";
+      String code=e.getMessage();
+      if(!Arrays.asList("VAULT_UNAVAILABLE","PROFILE_CHANGED","INVALID_KEY","INVALID_URL","INVALID_MODEL","UNSUPPORTED_PROTOCOL","SDK_TIMEOUT","SDK_REQUEST_FAILED").contains(code))
+        code=e.getClass().getSimpleName();
+      realDetail=code+(local==null?"":" / "+local.status()+(local.sent()?" / request sent; may be billed":" / no request forwarded"));
+    } finally {
+      if(local!=null)local.close(); relay=null;
+      Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();
+      process=null;running=false;realRunning=false;CHECK_ACTIVE.set(false);
     }
   }
 }
