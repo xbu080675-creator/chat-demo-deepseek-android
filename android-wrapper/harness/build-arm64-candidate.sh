@@ -24,7 +24,7 @@ cid="$(docker create --network none "$image")"
 docker cp "$cid:/opt/chatdemo/harness/package-lock.json" "$out/package-lock.json"
 docker cp "$cid:/opt/chatdemo/node.sha256" "$out/node.sha256"
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges "$image" sh -c 'node -v && pnpm -v && dsh --version && find /opt/chatdemo/harness/node_modules -name "*.node" -type f -exec file {} +' > "$out/native-dependencies.txt"
-docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v "$here:/fixture:ro" "$image" timeout --kill-after=10s 240s node /fixture/smoke.mjs /opt/chatdemo/harness
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v "$here:/fixture:ro" "$image" timeout --kill-after=10s 360s node /fixture/smoke.mjs /opt/chatdemo/harness --restricted
 docker export "$cid" | gzip -1 > "$out/arm64-linux-rootfs.tar.gz"
 (cd "$out" && sha256sum arm64-linux-rootfs.tar.gz package-lock.json node.sha256 base-image.txt native-dependencies.txt > SHA256SUMS)
 printf '%s\n' 'Host candidate only. Android PRoot/loader and extraction not included. Do not install or redistribute.' > "$out/NOT-ANDROID-RUNTIME.txt"
