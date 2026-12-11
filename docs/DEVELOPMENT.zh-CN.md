@@ -294,11 +294,14 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 
 接续时先读取本文件、[旧版本原始档案](DEVELOPMENT.history-through-0.0.36.md)、[Android wrapper](../android-wrapper/README.md)、[运行时技术记录](../android-wrapper/harness/RUNTIME.md)、[runtime pin](../android-wrapper/harness/runtime-pin.json) 和当前 HEAD/CI。旧 README/RUNTIME 的早期叙述是历史，不得据此把已实现运行时重新当未实现。所有需求变更记录在主文档相应模块与验收矩阵，避免只在尾部不断堆叠互相矛盾的状态。保持分支保护，提交前比较 HEAD，禁止 force 覆盖并行工作。文档更新本身不应触发 APK 构建。反馈时明确哪些已提交、哪些测试通过、哪些仍未验证；不要声称后台异步继续或承诺未经确认的结果。
 
+## 15.1 集中接入阶段内部开发记录（尚未交付新版本）
+- 任务事件基础：原生私有会话目录的原子任务 journal（每会话最多24项、每项最多64条元数据事件）；实际 SDK run 通知中的运行/空闲与子 Agent 生命周期、原生只读工具状态、任务最终状态进入同一记录。读取历史时将失去活跃进程的任务标为 interrupted，不自动重放。只记录固定状态/时间/本地 task ID，无提示词、路径、工具参数、结果正文或 API 密钥。删除会话沿用原生 mirror 清理；UI 只显示当前会话，后续酒馆只能通过明确授权桥读取限定摘要。审批额外绑定独立随机 approval ID，旧审批不得用于新调用。此为基础设施，不宣称任意工具、完整工作台或酒馆已实现。保持 v0.0.37 版本与固定 runtime 不变，内部 CI 验证，不要求用户安装本阶段中间产物。
+
 ## 16. v0.0.37 — 首个真实只读工具与输入框鲸鱼娘（开发提交，验收待完成）
 0.0.36 修复构建 48728246128 的 runtime/android 均已成功；用户反馈鲸鱼娘在输入框内太小、素材模糊。0.0.37 将其挂到对话输入框右上沿，88 CSS px，高 DPR Canvas，默认透明源从160提升至288像素精灵帧（不保证超过原始素材分辨率的细节）。真实运行、思考、等待审批、完成/错误与待机状态绑定，支持隐藏，不复制 DSH Go 美术。
 首个受限工具实验：用户单轮显式选择只读模式（OpenAI Chat Completions SSE、关闭思考/原生搜索），原生 relay 仅透传上游真实 SDK read schema，缓冲完整工具参数，强制唯一调用 read(file_path=chatdemo-runtime-info.txt)，用户单次批准后才转给 SDK；文件在本轮隔离临时 SDK 工作区创建，内容是实际 Node 版本、process.platform/arch。第二次模型 POST 必须含实际 SDK tool result 与对应 call ID，拒绝其他工具/路径/参数，不自动重发，最多2次请求；拒绝/超时/停止结束本轮。工具模式暂缓流式正文至每轮完整校验；不展示未经汇总的多轮 usage/费用；SDK 临时会话不复用普通会话镜像，后续正常聊天按历史匹配决定重建。原生 UI 显示真实批准和结果状态（暂不作为持久工具消息）；Linux fixture 新增真实 SDK read -> 文件结果 -> 第二次模型调用验收，未等同 Android native gate 或真实网关验证。非通用工具、非任意文件访问、非设备控制，PRoot 仍非安全沙箱。原签名、包名、vault、固定 runtime pin 不变。工具调用、用户审批、拒绝、超时及真机回归均须实测。
 
 ### 16.1 CI 证据与真机试验
 - [Linux SDK smoke 48735607494](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607494) 已通过，日志明确输出 `actual SDK read tool -> real file -> second model round PASS`；固定 SDK 与 mock provider 执行真实文件读取及结果回注。该 fixture 不经过 Android Java gate，不代表用户实际网关兼容、设备审批或任意工具已验证。
-- [Android 48735607515](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607515)：固定 guest 校验、前端 type/test/build、透明精灵图转换均通过，记录时 APK 原生构建/签名未完成。 [ARM64 candidate 48735607729](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607729) 仍为诊断构建，不替换固定 guest。
+- [Android 48735607515](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607515)：固定 guest 校验、前端 type/test/build、透明精灵图转换、APK 原生构建、固定签名及上传均通过（后续核查 CI）。 [ARM64 candidate 48735607729](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607729) 仍为诊断构建，不替换固定 guest。
 - 真机：原签名覆盖安装 -> Harness 模式、OpenAI 兼容 SSE 档案、关闭思考/搜索 -> 输入区点击只读工具并确认 -> 发送「请调用 read 工具读取 chatdemo-runtime-info.txt，告诉我 Node 版本和架构」 -> 批准一次/拒绝/超时分别试验。仅允许临时信息文件；不支持任意路径。核对真实结果、取消、普通文本回归、鲸鱼娘大小与透明度；该实验暂不汇总工具两轮账单且正文逐轮缓冲，不宣称真 SSE 逐字。审批结果会将实际运行时信息发送给所选 API，最多两次模型请求可能计费。

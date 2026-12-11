@@ -1,0 +1,44 @@
+import { useEffect, useState } from 'react'
+import { readHarnessTasks, type HarnessTask, type HarnessTaskState } from '../../services/harness/tasks.js'
+const stateLabels:Record<HarnessTaskState,[string,string]>={
+  running:['执行中','Running'],'waiting-approval':['等待批准','Awaiting approval'],done:['完成','Completed'],
+  error:['失败','Failed'],cancelled:['已取消','Cancelled'],interrupted:['进程中断','Interrupted']
+}
+const eventLabels:Record<string,[string,string]>={
+  'task-started':['任务启动','Task started'],'sdk-running':['SDK 开始执行','SDK running'],
+  'sdk-idle':['SDK 空闲','SDK idle'],'sdk-subagent-started':['子 Agent 启动','Subagent started'],
+  'sdk-subagent-finished':['子 Agent 结束','Subagent finished'],'tool-awaiting-approval':['等待工具批准','Awaiting tool approval'],
+  'tool-running':['工具执行','Tool running'],'tool-result-received':['收到工具结果','Tool result received'],
+  'tool-done':['工具完成','Tool complete'],'tool-not-used':['未调用工具','No tool used'],
+  'tool-rejected':['工具已拒绝','Tool rejected'],'tool-expired':['批准超时','Approval expired'],
+  'tool-cancelled':['工具取消','Tool cancelled'],'tool-error':['工具失败','Tool failed'],
+  'task-done':['任务完成','Task completed'],'task-error':['任务失败','Task failed'],
+  'task-cancelled':['任务取消','Task cancelled'],'process-interrupted':['进程中断，未自动重放','Process interrupted; not replayed'],
+  'background-start-failed':['后台服务启动失败','Background service start failed']
+}
+export function HarnessTaskHistory({conversationId,zh}:{conversationId:string;zh:boolean}){
+  const [open,setOpen]=useState(false)
+  const [tasks,setTasks]=useState<HarnessTask[]>([])
+  const [failed,setFailed]=useState(false)
+  useEffect(()=>{
+    if(!open)return
+    let live=true,timer:ReturnType<typeof setTimeout>
+    const poll=async()=>{
+      try{const value=await readHarnessTasks(conversationId);if(live){setTasks(value);setFailed(false)}}
+      catch{if(live){setTasks([]);setFailed(true)}}
+      if(live)timer=setTimeout(poll,1500)
+    }
+    void poll()
+    return()=>{live=false;clearTimeout(timer)}
+  },[conversationId,open])
+  const lang=zh?0:1
+  return <details className="agent-tool-card" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>{zh?'本会话任务记录':'Conversation task history'}</summary>
+    {open?<div style={{maxHeight:'12rem',overflowY:'auto'}}>
+      {failed?<small role="status">{zh?'任务记录不可用；不影响已显示的聊天结果。':'Task history unavailable; existing chat results are unaffected.'}</small>:tasks.length===0?<small>{zh?'暂无已记录任务':'No recorded tasks'}</small>:tasks.slice().reverse().map(task=><details key={task.id}>
+        <summary>{stateLabels[task.state][lang]} · {new Date(task.createdAt).toLocaleTimeString()} · {task.mode==='read-tool'?(zh?'只读工具':'Read tool'):(zh?'文本':'Text')}</summary>
+        {task.events.map(event=><div key={event.seq}><small>{new Date(event.at).toLocaleTimeString()} · {eventLabels[event.kind]?.[lang]??event.kind}</small></div>)}
+      </details>)}
+    </div>:null}
+  </details>
+}

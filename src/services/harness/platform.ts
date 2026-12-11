@@ -20,12 +20,13 @@ export type HarnessPlatformInfo = {
   chatActivity?: 'thinking'|'working'
   toolState?: string
   toolRequestId?: string
+  toolApprovalId?: string
   testedProfile?: { id: string; baseUrl: string; mode: string; model: string }
 }
 
 type NativeHarness = {
   platformInfo: () => Promise<HarnessPlatformInfo>
-  answerReadTool?: (options:{requestId:string;allow:boolean}) => Promise<void>
+  answerReadTool?: (options:{requestId:string;approvalId:string;allow:boolean}) => Promise<void>
   installAndCheck?: () => Promise<HarnessPlatformInfo>
   cancelCheck?: () => Promise<HarnessPlatformInfo>
   checkProvider?: (options: {profileId: string; baseUrl: string; mode: string; model: string; confirmed: boolean}) => Promise<HarnessPlatformInfo>
@@ -58,6 +59,6 @@ export async function startProviderCheck(profile: {profileId: string; baseUrl: s
   return native?.checkProvider ? validate(await native.checkProvider({...profile, confirmed: true})) : null
 }
 
-export async function answerHarnessReadTool(requestId:string,allow:boolean):Promise<void>{
-  const native=nativeHarness();if(!native?.answerReadTool)throw Error('TOOL_APPROVAL_UNAVAILABLE');await native.answerReadTool({requestId,allow})
+export async function answerHarnessReadTool(requestId:string,approvalId:string,allow:boolean):Promise<void>{
+  const native=nativeHarness();if(!native?.answerReadTool)throw Error('TOOL_APPROVAL_UNAVAILABLE');await native.answerReadTool({requestId,approvalId,allow})
 }

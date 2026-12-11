@@ -5,7 +5,7 @@ import { useSettings, setChatEngine } from '../../services/settings.js'
 import { harnessProviderPreview } from '../../services/harness/provider.js'
 import styles from './ProviderSettings.module.css'
 
-/** Complete packaged engine with fixed SDK validation; real tools remain disabled. */
+/** Runtime diagnostics and current capability boundaries. */
 export function HarnessSettings() {
   const zh = useSettings(s => s.locale === 'zh-CN')
   const id = useSettings(s => s.activeProfileId)
@@ -65,7 +65,7 @@ export function HarnessSettings() {
         if(engine==='direct'||engine==='harness')setChatEngine(engine)
       }}>
         <option value="direct">{zh?'普通聊天（直接 API）':'Direct API chat'}</option>
-        <option value="harness" disabled={plan.status!=='preview'||!hasKey||stage!=='smoke-passed'}>{zh?'Harness 文本模式（实验）':'Harness text mode (experimental)'}</option>
+        <option value="harness" disabled={plan.status!=='preview'||!hasKey||stage!=='smoke-passed'}>{zh?'Harness Agent（受限工具）':'Harness Agent (limited tools)'}</option>
       </select>
     </label>
     <small>{zh?'Harness 模式使用现有聊天历史与 SSE；实验支持已配置模型推理、OpenAI 原生联网搜索、真实用量。输入区可显式选择实验只读工具（仅 OpenAI SSE，关闭思考/搜索）；任意文件、设备工具、多轮 Agent 检索、附件、续写和 JSON 兼容模式尚未开放；不会自动回退普通聊天。':'Harness uses existing chat history and SSE. Experimental configured reasoning, OpenAI native web search and reported usage. The composer offers an explicit experimental read tool (OpenAI SSE only, reasoning/search off). Arbitrary files, device tools, multi-step search, attachments, prefill and JSON responses are not enabled. No automatic fallback.'}</small>

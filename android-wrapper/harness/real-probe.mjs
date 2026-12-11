@@ -68,9 +68,18 @@ try {
   })
   await harness.start()
   const instruction=readTool?'Respond to the final user message. If runtime information is relevant, use the read tool exactly once with {"file_path":"chatdemo-runtime-info.txt"} (relative to this temporary workspace). Do not use any other tool or path. After the read, summarize the real result.\n':'Respond to the following conversation and its final user message as text only. Do not use tools or execute commands.\n'
+  // Forward only fixed metadata labels from the actual SDK run's scoped notifications.
+  // Never forward raw notification payloads or model-controlled content to logs.
+  const runOptions={onNotification(notification){
+    let label
+    if(notification.method==='session.status'&&['running','idle'].includes(notification.params?.status))label='sdk-'+notification.params.status
+    else if(notification.method==='subagent.started')label='sdk-subagent-started'
+    else if(notification.method==='subagent.finished')label='sdk-subagent-finished'
+    if(label)console.log('CHATDEMO_SDK_EVENT '+label)
+  }}
   const result = savedId
-    ? await (await harness.resumeSession(savedId)).run(instruction+JSON.stringify({system:transcript.system,messages:[transcript.messages.at(-1)]}))
-    : await harness.run(chat?instruction+prompt:'Reply with a short plain text greeting only. Do not use any tools.')
+    ? await (await harness.resumeSession(savedId)).run(instruction+JSON.stringify({system:transcript.system,messages:[transcript.messages.at(-1)]}),runOptions)
+    : await harness.run(chat?instruction+prompt:'Reply with a short plain text greeting only. Do not use any tools.',runOptions)
   if (typeof result.finalResponse !== 'string' || !result.finalResponse.trim()) throw Error('EMPTY_RESPONSE')
   await harness.close(); harness=undefined
   if(persistent){

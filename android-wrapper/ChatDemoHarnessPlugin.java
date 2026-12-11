@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** Full signed guest bundle; only the fixed credential-free SDK fixture is executable here. */
+/** Signed guest bundle, controlled SDK execution, and conversation-scoped task metadata. */
 @CapacitorPlugin(name = "ChatDemoHarness")
 public final class ChatDemoHarnessPlugin extends Plugin {
   private static final String ASSET = "harness/rootfs.zip";
@@ -37,6 +37,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile String chatId="", chatState="idle", chatError="", activeConversation="",lastConversation="",sessionKind="";
   private volatile long chatCompletedAt;
   private volatile String lastToolState="";
+  private volatile HarnessTaskJournal activeJournal;
   private final StringBuilder chatText=new StringBuilder(),chatThinking=new StringBuilder();
   private org.json.JSONObject chatUsage=new org.json.JSONObject();
   private org.json.JSONArray chatCitations=new org.json.JSONArray();
@@ -140,13 +141,17 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     lastToolState="";
     synchronized(chatLock){chatId=id;chatText.setLength(0);chatThinking.setLength(0);chatUsage=new org.json.JSONObject();chatCitations=new org.json.JSONArray();chatFinish="";chatState="running";chatError="";lastConversation=conversation;sessionKind="";chatCompletedAt=0;}
     running=true;cancelled=false;activeConversation=conversation;phase="chat-running";
+    try{activeJournal=conversation.isEmpty()?null:HarnessTaskJournal.begin(conversationMirror(conversation),id,readTool);}
+    catch(Exception e){synchronized(chatLock){chatState="error";chatError="TASK_JOURNAL_UNAVAILABLE";}phase="smoke-passed";running=false;activeConversation="";CHECK_ACTIVE.set(false);call.reject("TASK_JOURNAL_UNAVAILABLE");return;}
     if(!GenerationForegroundService.begin(getContext(),"harness:"+id,()->{
       synchronized(ChatDemoHarnessPlugin.this){if(id.equals(chatId)&&"running".equals(chatState))stop();}
     })){
       synchronized(chatLock){chatState="error";chatError="BACKGROUND_START_FAILED";}
+      if(activeJournal!=null)activeJournal.record("background-start-failed","error");
       phase="smoke-passed";running=false;activeConversation="";CHECK_ACTIVE.set(false);call.reject("BACKGROUND_START_FAILED");return;
     }
-    new Thread(()->runChat(id,profileId,base,mode,model,prompt,thinking,search,conversation,readTool),"harness-chat").start();
+    final HarnessTaskJournal journal=activeJournal;
+    new Thread(()->runChat(id,profileId,base,mode,model,prompt,thinking,search,conversation,readTool,journal),"harness-chat").start();
     call.resolve(chatSnapshot());
   }
   @PluginMethod public void pollChat(PluginCall call){
@@ -159,12 +164,21 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(chatId.equals(call.getString("requestId",""))&&"running".equals(chatState))stop();
     call.resolve();
   }
+  @PluginMethod public synchronized void taskHistory(PluginCall call){
+    String conversation=call.getString("conversationId","");
+    try{
+      if(conversation.isEmpty())throw new IOException("INVALID_CONVERSATION_ID");
+      if(conversation.equals(lastConversation)&&activeJournal!=null&&!activeJournal.healthy())throw new IOException("TASK_JOURNAL_UNAVAILABLE");
+      String live=running&&conversation.equals(activeConversation)?chatId:"";
+      JSObject out=new JSObject();out.put("tasks",HarnessTaskJournal.history(conversationMirror(conversation),live));call.resolve(out);
+    }catch(Exception e){call.reject("TASK_JOURNAL_UNAVAILABLE");}
+  }
   @PluginMethod public void answerReadTool(PluginCall call){
     HarnessProviderProbe active=relay;
-    if(!chatId.equals(call.getString("requestId",""))||!"running".equals(chatState)||active==null||!active.decideRead(Boolean.TRUE.equals(call.getBoolean("allow",false)))){call.reject("TOOL_APPROVAL_STALE");return;}
+    if(!chatId.equals(call.getString("requestId",""))||!"running".equals(chatState)||active==null||!active.decideRead(call.getString("approvalId",""),Boolean.TRUE.equals(call.getBoolean("allow",false)))){call.reject("TOOL_APPROVAL_STALE");return;}
     call.resolve();
   }
-  private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search,String conversation,boolean readTool){
+  private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search,String conversation,boolean readTool,HarnessTaskJournal journal){
     Thread relayThread=null;
     String terminal="error";
     try{
@@ -181,6 +195,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           chatText.append(delta);
         }
       },thinking,search,event->observeChatEvent(event,mode.equals("anthropic"),thinking),readTool);relay=probe;
+      if(journal!=null)probe.observeToolState(state->journal.record("tool-"+state,"awaiting-approval".equals(state)?"waiting-approval":"running"));
       relayThread=new Thread(probe::serve,"harness-chat-relay");relayThread.setDaemon(true);relayThread.start();
       ensureActive();
       Path mirror=null;
@@ -207,6 +222,10 @@ public final class ChatDemoHarnessPlugin extends Plugin {
               if(!overflow){
                 String s=new String(line.toByteArray(),StandardCharsets.UTF_8).trim();
                 if(s.equals("CHATDEMO_REAL_API_PASS"))passed[0]=true;
+                else if(journal!=null&&s.startsWith("CHATDEMO_SDK_EVENT ")){
+                  String event=s.substring("CHATDEMO_SDK_EVENT ".length());
+                  if(Arrays.asList("sdk-running","sdk-idle","sdk-subagent-started","sdk-subagent-finished").contains(event))journal.record(event,null);
+                }
                 else if(s.equals("CHATDEMO_SESSION_CREATED"))sessionResult[0]="created";
                 else if(s.equals("CHATDEMO_SESSION_RESUMED"))sessionResult[0]="resumed";
                 else if(s.startsWith("CHATDEMO_CHAT_RESULT ")&&answer[0]==null){
@@ -238,7 +257,9 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }finally{
       HarnessProviderProbe active=relay;if(active!=null){lastToolState=active.toolState();active.close();}relay=null;
       Process p=process;if(p!=null&&p.isAlive())p.destroyForcibly();process=null;
-      cleanupBridge();phase="smoke-passed";running=false;
+      cleanupBridge();phase="smoke-passed";
+      if(journal!=null)journal.record("task-"+terminal,terminal);
+      running=false;
       GenerationForegroundService.finish("harness:"+id);
       synchronized(chatLock){chatState=terminal;chatCompletedAt=System.currentTimeMillis();activeConversation="";CHECK_ACTIVE.set(false);}
     }
@@ -345,7 +366,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     out.put("providerStatus",providerStatus);
     out.put("providerDetail",providerDetail);
     out.put("chatState",chatState);out.put("lastConversation",lastConversation);out.put("sessionKind",sessionKind);out.put("chatCompletedAt",chatCompletedAt);
-    HarnessProviderProbe activeRelay=relay;out.put("toolState",activeRelay==null?lastToolState:activeRelay.toolState());out.put("toolRequestId",chatId);
+    HarnessProviderProbe activeRelay=relay;out.put("toolState",activeRelay==null?lastToolState:activeRelay.toolState());out.put("toolRequestId",chatId);out.put("toolApprovalId",activeRelay==null?"":activeRelay.approvalId());
     synchronized(chatLock){out.put("chatActivity",chatThinking.length()>0&&chatText.length()==0?"thinking":"working");}
     try { out.put("availableBytes", new StatFs(getContext().getFilesDir().getAbsolutePath()).getAvailableBytes()); }
     catch (Exception ignored) {}

@@ -19,18 +19,22 @@ final class HarnessProviderProbe implements AutoCloseable {
   private final boolean thinking, search, readTool;
   private int requests;
   private volatile boolean finished;
-  private volatile String toolState="";
+  private volatile String toolState="",approvalId="";
+  private volatile java.util.function.Consumer<String> toolObserver;
+  void observeToolState(java.util.function.Consumer<String> observer){toolObserver=observer;}
+  String approvalId(){return approvalId;}
+  private void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
   private String readCallId="";
   private Boolean approval;
   private static final String READ_FILE="chatdemo-runtime-info.txt";
   String toolState(){return toolState;}
-  synchronized boolean decideRead(boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null)return false;approval=allow;notifyAll();return true;}
+  synchronized boolean decideRead(String id,boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null||id.isEmpty()||!id.equals(approvalId))return false;approval=allow;notifyAll();return true;}
   private synchronized void awaitReadApproval()throws Exception{
-    toolState="awaiting-approval";approval=null;
+    approvalId=UUID.randomUUID().toString();approval=null;setToolState("awaiting-approval");
     long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
     while(approval==null&&!closed){long left=end-System.nanoTime();if(left<=0)break;wait(Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)));}
-    if(closed||!Boolean.TRUE.equals(approval)){toolState=closed?"cancelled":approval==null?"expired":"rejected";throw new IOException("TOOL_NOT_APPROVED");}
-    toolState="running";
+    if(closed||!Boolean.TRUE.equals(approval)){setToolState(closed?"cancelled":approval==null?"expired":"rejected");throw new IOException("TOOL_NOT_APPROVED");}
+    setToolState("running");
   }
   private final String reasoningMode;
   private final java.util.function.Consumer<JSONObject> eventObserver;
@@ -151,7 +155,7 @@ final class HarnessProviderProbe implements AutoCloseable {
           found=true;
         }
         if(!found||!"running".equals(toolState))throw new IOException("SDK_READ_RESULT_MISSING");
-        toolState="result-received";
+        setToolState("result-received");
       }
     }
     body=textBody;
@@ -238,8 +242,8 @@ final class HarnessProviderProbe implements AutoCloseable {
     }else{
       if("tool_calls".equals(finish)||text.toString().trim().isEmpty())throw new IOException("EMPTY_TOOL_MODE_REPLY");
       if(requests==2&&!"result-received".equals(toolState))throw new IOException("SDK_READ_RESULT_MISSING");
-      if(requests==1)toolState="not-used";
-      else toolState="done";
+      if(requests==1)setToolState("not-used");
+      else setToolState("done");
       // No fabricated aggregate usage: tool mode intentionally omits per-turn billing for now.
       if(textObserver!=null)textObserver.accept(text.toString());
       if(eventObserver!=null)eventObserver.accept(new JSONObject().put("choices",new org.json.JSONArray().put(new JSONObject().put("index",0).put("finish_reason",finish))));
@@ -283,7 +287,7 @@ final class HarnessProviderProbe implements AutoCloseable {
         try(Socket socket=server.accept()){
           connection=socket;
           if(closed)return;
-          try{handle(socket);}catch(Exception e){finished=true;if(!forwarded)status=e.getMessage()!=null&&e.getMessage().matches("[A-Z_]{3,40}")?e.getMessage():"SDK_RELAY_PROTOCOL";else if(!status.startsWith("HTTP_")&&!status.equals("NON_SSE_RESPONSE")&&!status.matches("[A-Z_]{3,40}"))status=closed?"cancelled":"UPSTREAM_IO";if(readTool&&!Arrays.asList("rejected","expired","cancelled").contains(toolState))toolState="error";}
+          try{handle(socket);}catch(Exception e){finished=true;if(!forwarded)status=e.getMessage()!=null&&e.getMessage().matches("[A-Z_]{3,40}")?e.getMessage():"SDK_RELAY_PROTOCOL";else if(!status.startsWith("HTTP_")&&!status.equals("NON_SSE_RESPONSE")&&!status.matches("[A-Z_]{3,40}"))status=closed?"cancelled":"UPSTREAM_IO";if(readTool&&!Arrays.asList("rejected","expired","cancelled").contains(toolState))setToolState("error");}
           finally{connection=null;}
         }catch(SocketTimeoutException timeout){/* check deadline */}
       }
