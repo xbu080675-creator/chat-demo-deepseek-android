@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.0.40'
+export const APP_VERSION = '0.0.41'
 const REPO = 'xbu080675-creator/chat-demo-deepseek-android'
 
 export async function checkForUpdate(): Promise<{version: string; url: string} | null> {
@@ -18,7 +18,7 @@ export async function checkForUpdate(): Promise<{version: string; url: string} |
   return difference > 0 ? { version, url: `https://github.com/${REPO}/releases/tag/${tag}` } : null
 }
 
-export type UpdateState={state:'idle'|'checking'|'current'|'available'|'downloading'|'verifying'|'ready'|'error'|'cancelled';busy:boolean;error:string;version:string;source:string;received:number;total:number}
+export type UpdateState={state:'idle'|'checking'|'current'|'available'|'downloading'|'verifying'|'ready'|'error'|'cancelled';busy:boolean;error:string;version:string;source:string;channel?:UpdateChannel;received:number;total:number}
 export type UpdateChannel='stable'|'test'
 type UpdateBridge={checkUpdate:(x:{channel:UpdateChannel;mirror:string})=>Promise<UpdateState>;updateStatus:()=>Promise<UpdateState>;downloadUpdate:()=>Promise<UpdateState>;cancelUpdate:()=>Promise<UpdateState>;installUpdate:()=>Promise<{permissionRequired:boolean}>}
 export const nativeUpdater=()=> (window as Window&{Capacitor?:{Plugins?:{ChatDemoUpdate?:UpdateBridge}}}).Capacitor?.Plugins?.ChatDemoUpdate

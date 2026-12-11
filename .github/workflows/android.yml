@@ -98,6 +98,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       signed: ${{ steps.signing.outputs.signed }}
+      test_release: ${{ steps.version.outputs.test_release }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -120,6 +121,9 @@ jobs:
           version=$(sed -n "s/^export const APP_VERSION = '\\([0-9][0-9.]*\\)'$/\\1/p" src/services/updates.ts)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          test_release=false
+          if [[ "$GITHUB_REF" == refs/heads/integration/harness-android && -f android-wrapper/test-release-version.txt && "$(cat android-wrapper/test-release-version.txt)" == "$version" ]]; then test_release=true; fi
+          echo "test_release=$test_release" >> "$GITHUB_OUTPUT"
 
       - name: Build upstream web assets
         run: |
@@ -406,3 +410,53 @@ jobs:
             exit 1
           fi
           gh release create "v$APP_VERSION" "apk-output/chat-demo-android-v$APP_VERSION.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$APP_VERSION" --notes "Unofficial Android client. Fixed-signature APK. Back up old debug-build history before migrating." --latest
+
+  publish-test:
+    needs: android
+    if: github.ref == 'refs/heads/integration/harness-android' && needs.android.result == 'success' && needs.android.outputs.signed == 'true' && needs.android.outputs.test_release == 'true'
+    concurrency:
+      group: android-test-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chat-demo-android-v${{ needs.android.outputs.version }}
+          path: apk-output
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-source-and-provenance
+          path: runtime-source
+      - name: Publish explicitly selected signed test build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/integration/harness-android" --jq .object.sha)
+          [[ "$current" == "$GITHUB_SHA" ]] || { echo 'Stale test build; not published'; exit 0; }
+          tag="v$APP_VERSION-test"
+          apk="apk-output/chat-demo-android-v$APP_VERSION.apk"
+          test -s "$apk"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Existing test release/draft; refusing to replace assets'
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo 'Existing tag without matching release; refusing reuse'
+            exit 1
+          fi
+          python3 - "$apk" "$APP_VERSION" <<'PY'
+          import hashlib,json,pathlib,sys
+          apk=pathlib.Path(sys.argv[1])
+          with apk.open('rb') as f: sha=hashlib.file_digest(f,'sha256').hexdigest()
+          pathlib.Path('test.json').write_text(json.dumps({'schema':1,'channel':'test','version':sys.argv[2],'size':apk.stat().st_size,'sha256':sha},indent=2)+'\n')
+          PY
+          (cd runtime-source && zip -qr ../runtime-source-and-provenance.zip .)
+          gh release create "$tag" "$apk" test.json runtime-source-and-provenance.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "v$APP_VERSION · Test" --notes "Incremental Android test build, not a stable release. Verify on device before use. Existing installation and fixed signing identity retained. Runtime source and provenance attached."
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/integration/harness-android" --jq .object.sha)
+          [[ "$current" == "$GITHUB_SHA" ]] || { echo 'Branch changed; leaving unpublished draft for review'; exit 0; }
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

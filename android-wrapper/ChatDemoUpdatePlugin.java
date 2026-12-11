@@ -28,7 +28,7 @@ public final class ChatDemoUpdatePlugin extends Plugin {
   private volatile Call active;
   private volatile boolean cancelled;
   private boolean busy;
-  private String state="idle",error="",version="",source="";
+  private String state="idle",error="",version="",source="",selectedChannel="";
   private long received,total;
   private Candidate candidate,verified;
   private static final class Candidate {
@@ -110,7 +110,7 @@ public final class ChatDemoUpdatePlugin extends Plugin {
     }return best;
   }
   private synchronized JSObject snapshot(){
-    JSObject out=new JSObject();out.put("state",state);out.put("busy",busy);out.put("error",error);out.put("version",version);out.put("source",source);out.put("received",received);out.put("total",total);return out;
+    JSObject out=new JSObject();out.put("state",state);out.put("busy",busy);out.put("error",error);out.put("version",version);out.put("source",source);out.put("channel",selectedChannel);out.put("received",received);out.put("total",total);return out;
   }
   private synchronized void begin(String s){busy=true;cancelled=false;state=s;error="";}
   private synchronized void finish(String s,String e){state=s;error=e;busy=false;active=null;}
@@ -119,7 +119,7 @@ public final class ChatDemoUpdatePlugin extends Plugin {
     if(busy){call.reject("UPDATE_BUSY");return;}
     String channel=call.getString("channel","stable"),mirror=call.getString("mirror","").trim();
     if(!Arrays.asList("stable","test").contains(channel)){call.reject("UPDATE_CHANNEL_INVALID");return;}
-    candidate=null;verified=null;version="";received=total=0;source=mirror.isEmpty()?"github":"mirror";begin("checking");
+    candidate=null;verified=null;version="";received=total=0;source=mirror.isEmpty()?"github":mirror;selectedChannel=channel;begin("checking");
     new Thread(()->{try{
       Candidate c=check(channel,mirror);
       synchronized(this){candidate=c;if(c!=null){version=c.version;total=c.size;}}
@@ -151,7 +151,7 @@ public final class ChatDemoUpdatePlugin extends Plugin {
     if(busy||candidate==null||!"available".equals(state)){call.reject("UPDATE_NOT_AVAILABLE");return;}
     Candidate c=candidate;verified=null;received=0;total=c.size;begin("downloading");
     new Thread(()->{
-      File part=null,apk=null;boolean keep=false;
+      File part=null,apk=null;boolean keep=false;String failure="";
       try{
         File dir=directory();part=new File(dir,"candidate.part");apk=new File(dir,"candidate.apk");
         if(part.exists()&&!part.delete()||apk.exists()&&!apk.delete())throw new IOException("UPDATE_STORAGE_FAILED");
@@ -168,15 +168,20 @@ public final class ChatDemoUpdatePlugin extends Plugin {
         if(!part.renameTo(apk))throw new IOException("UPDATE_STORAGE_FAILED");
         synchronized(this){state="verifying";}
         verify(apk,c);if(cancelled)throw new IOException("UPDATE_CANCELLED");
-        synchronized(this){verified=c;}keep=true;finish("ready","");
-      }catch(Exception e){finish(cancelled?"cancelled":"error",code(e));}
-      finally{if(part!=null)part.delete();if(!keep&&apk!=null)apk.delete();}
+        keep=true;
+      }catch(Exception e){failure=code(e);}
+      finally{synchronized(this){
+        if(cancelled){keep=false;failure="UPDATE_CANCELLED";}
+        if(part!=null)part.delete();if(!keep&&apk!=null)apk.delete();
+        verified=keep?c:null;finish(keep?"ready":cancelled?"cancelled":"error",failure);
+      }}
     },"app-update-download").start();call.resolve(snapshot());
   }
   @PluginMethod public synchronized void updateStatus(PluginCall call){call.resolve(snapshot());}
   @PluginMethod public synchronized void cancelUpdate(PluginCall call){if(busy){cancelled=true;Call c=active;if(c!=null)c.cancel();}call.resolve(snapshot());}
   @PluginMethod public synchronized void installUpdate(PluginCall call){
     if(busy||verified==null||!"ready".equals(state)){call.reject("UPDATE_NOT_READY");return;}
+    if(GenerationForegroundService.hasActiveTasks()||ChatDemoHarnessPlugin.hasActiveWork()){call.reject("UPDATE_TASKS_ACTIVE");return;}
     if(Build.VERSION.SDK_INT>=26&&!getContext().getPackageManager().canRequestPackageInstalls()){
       try{Intent i=new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getContext().getPackageName()));getActivity().startActivity(i);JSObject out=new JSObject();out.put("permissionRequired",true);call.resolve(out);}catch(Exception e){call.reject("UPDATE_PERMISSION_FAILED");}return;
     }
@@ -189,6 +194,7 @@ public final class ChatDemoUpdatePlugin extends Plugin {
         getActivity().runOnUiThread(()->{
           try{
             if(cancelled)throw new IOException("UPDATE_CANCELLED");
+            if(GenerationForegroundService.hasActiveTasks()||ChatDemoHarnessPlugin.hasActiveWork())throw new IOException("UPDATE_TASKS_ACTIVE");
             Intent i=new Intent(Intent.ACTION_VIEW);i.setDataAndType(uri,"application/vnd.android.package-archive");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             getActivity().startActivity(i);finish("ready","");JSObject out=new JSObject();out.put("permissionRequired",false);call.resolve(out);
           }catch(Exception e){finish("ready",code(e));call.reject("UPDATE_INSTALLER_FAILED");}

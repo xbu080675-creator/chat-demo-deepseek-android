@@ -46,6 +46,7 @@ public class GenerationForegroundService extends Service {
   }
 
   private static synchronized int count() { return active.size(); }
+  static synchronized boolean hasActiveTasks(){return !active.isEmpty();}
   private static void cancelActive() {
     ArrayList<Runnable> tasks;
     synchronized (GenerationForegroundService.class) {

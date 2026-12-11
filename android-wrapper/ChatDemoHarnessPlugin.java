@@ -33,6 +33,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private volatile String phase = "idle", detail = "";
   private volatile String operation = "", guestPath = "";
   private static final java.util.concurrent.atomic.AtomicBoolean CHECK_ACTIVE = new java.util.concurrent.atomic.AtomicBoolean();
+  static boolean hasActiveWork(){return CHECK_ACTIVE.get();}
   private volatile long done, total;
   private volatile boolean running, cancelled;
   private volatile Process process;
