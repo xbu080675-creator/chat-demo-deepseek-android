@@ -25,6 +25,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private static final long MAX_BYTES = 8L * 1024 * 1024 * 1024;
   private static final int MAX_ROWS = 200000;
   private volatile String phase = "idle", detail = "";
+  private volatile String operation = "", guestPath = "";
+  private static final java.util.concurrent.atomic.AtomicBoolean CHECK_ACTIVE = new java.util.concurrent.atomic.AtomicBoolean();
   private volatile long done, total;
   private volatile boolean running, cancelled;
   private volatile Process process;
@@ -57,9 +59,9 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   }
   @PluginMethod public void platformInfo(PluginCall call) { call.resolve(snapshot()); }
   @PluginMethod public synchronized void installAndCheck(PluginCall call) {
-    if (running) { call.reject("Runtime operation already active"); return; }
     if (!bundled()) { call.reject("ARM64 runtime unavailable (Android 8+ required)"); return; }
-    running = true; cancelled = false; done = 0; total = 0; phase = "verifying"; detail = ""; result = "not-tested";
+    if (!CHECK_ACTIVE.compareAndSet(false,true)) { call.reject("Runtime operation already active"); return; }
+    running = true; cancelled = false; done = 0; total = 0; phase = "verifying"; detail = ""; operation = "open-bundle"; guestPath = ""; result = "not-tested";
     new Thread(this::runFixedCheck, "harness-runtime-check").start();
     call.resolve(snapshot());
   }
@@ -109,13 +111,14 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException { if (e!=null) throw e; Files.delete(d); return FileVisitResult.CONTINUE; }
     });
   }
+  private void step(String op, String path) { operation=op; guestPath=path; }
   private static void mode(Path p, int m) throws Exception { android.system.Os.chmod(p.toString(), m); }
   private Path install() throws Exception {
     Path base = getContext().getNoBackupFilesDir().toPath().resolve("harness-bundles");
-    Files.createDirectories(base);
+    step("create-private-base",""); Files.createDirectories(base);
     Path staging = null;
     try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(getContext().getAssets().open(ASSET)))) {
-      ZipEntry first = zip.getNextEntry();
+      step("read-manifest",""); ZipEntry first = zip.getNextEntry();
       require(first != null && "__manifest.tsv".equals(first.getName()), "manifest missing");
       // A signed APK is the trust root. This is still strict parsing and per-file verification.
       ByteArrayOutputStream manifest = new ByteArrayOutputStream();
@@ -129,7 +132,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       require(header.length==3 && header[0].equals("chatdemo-rootfs-v1") && header[1].matches("[a-f0-9]{64}"), "invalid manifest schema");
       String body = all.substring(lf+1);
       require(hex(MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8))).equals(header[1]), "manifest digest mismatch");
-      total = Long.parseLong(header[2]); require(total>0 && total<=MAX_BYTES, "invalid expanded size");
+      long archiveBytes = Long.parseLong(header[2]); require(archiveBytes>0 && archiveBytes<=MAX_BYTES, "invalid expanded size");
+      total = archiveBytes; step("validate-manifest","");
       Map<String, Row> rows = new LinkedHashMap<>();
       long expected = 0;
       try (BufferedReader lines = new BufferedReader(new StringReader(body))) {
@@ -151,26 +155,36 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           rows.put(row.name,row);
         }
       }
-      require(expected==total, "expanded size mismatch");
+      require(expected==archiveBytes, "expanded size mismatch");
+      long copyBytes=0;
       for (Row row : rows.values()) {
         Path parent = Paths.get(row.name).getParent();
         while (parent!=null) { Row p=rows.get(parent.toString()); require(p!=null && p.kind.equals("d"), "invalid parent"); parent=parent.getParent(); }
-        if (row.kind.equals("h")) { Row target=rows.get(row.value); require(target!=null && target.kind.equals("f"), "invalid hardlink target"); }
+        if (row.kind.equals("h")) {
+          Row target=rows.get(row.value); require(target!=null && target.kind.equals("f"), "invalid hardlink target");
+          copyBytes+=Long.parseLong(target.value);
+          require(copyBytes<=MAX_BYTES-archiveBytes,"expanded copy size limit");
+        }
       }
-      Path installed=base.resolve(header[1]), root=installed.resolve("rootfs"), marker=installed.resolve("complete");
+      total=archiveBytes+copyBytes;
+      // Separate layout identity from the v1 hardlink-based installer.
+      step("check-install-marker","");
+      Path installed=base.resolve("v2-"+header[1]), root=installed.resolve("rootfs"), marker=installed.resolve("complete");
       if (Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(marker,LinkOption.NOFOLLOW_LINKS)
           && new String(Files.readAllBytes(marker),StandardCharsets.UTF_8).equals(header[1])) { done=total; return root; }
       require(!Files.exists(installed,LinkOption.NOFOLLOW_LINKS),"incomplete installed version; app restart required");
       require(new StatFs(base.toString()).getAvailableBytes()>total+128L*1024*1024,"insufficient storage");
-      staging=Files.createTempDirectory(base,"staging-");
+      step("create-staging","");
+      staging=Files.createTempDirectory(base,"staging-v2-");
       Path stageRoot=Files.createDirectory(staging.resolve("rootfs"));
       phase="installing";
-      for (Row row : rows.values()) if (row.kind.equals("d")) { ensureActive(); Files.createDirectories(stageRoot.resolve(row.name)); }
+      for (Row row : rows.values()) if (row.kind.equals("d")) { ensureActive(); step("mkdir",row.name); Files.createDirectories(stageRoot.resolve(row.name)); }
       zip.closeEntry();
       Set<String> seen=new HashSet<>(); ZipEntry entry;
       while ((entry=zip.getNextEntry())!=null) {
         ensureActive(); Row row=rows.get(entry.getName());
         require(row!=null && row.kind.equals("f") && seen.add(row.name),"unexpected archive entry");
+        step("extract-file",row.name);
         Path dest=stageRoot.resolve(row.name);
         long length=Long.parseLong(row.value), written=0;
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
@@ -178,24 +192,40 @@ public final class ChatDemoHarnessPlugin extends Plugin {
           while ((n=zip.read(buf))!=-1) { ensureActive(); written+=n; require(written<=length,"file size mismatch"); out.write(buf,0,n); digest.update(buf,0,n); done+=n; }
         }
         require(written==length && hex(digest.digest()).equals(row.hash),"file integrity failure");
-        mode(dest,row.mode); zip.closeEntry();
+        step("chmod-file",row.name); mode(dest,row.mode); zip.closeEntry();
       }
-      for (Row row:rows.values()) {
-        ensureActive();
-        if (row.kind.equals("f")) require(seen.contains(row.name),"missing archive file");
-        if (row.kind.equals("h")) Files.createLink(stageRoot.resolve(row.name),stageRoot.resolve(row.value));
+      step("verify-extracted-files","");
+      for (Row row:rows.values()) if (row.kind.equals("f")) require(seen.contains(row.name),"missing archive file");
+      // Android SELinux disallows hardlink creation by untrusted apps. Materialize
+      // verified independent regular files instead. No links exist in staging yet.
+      phase="copying-links";
+      for (Row row:rows.values()) if (row.kind.equals("h")) {
+        ensureActive(); step("copy-hardlink-target",row.name);
+        Row target=rows.get(row.value);
+        Path dest=stageRoot.resolve(row.name);
+        RuntimeFiles.copyVerified(stageRoot.resolve(target.name),dest,Long.parseLong(target.value),target.hash,()->cancelled,nBytes->done+=nBytes);
+        step("chmod-copy",row.name); mode(dest,target.mode);
       }
-      for (Row row:rows.values()) if (row.kind.equals("s")) { ensureActive(); android.system.Os.symlink(row.value,stageRoot.resolve(row.name).toString()); }
+      phase="creating-links";
+      for (Row row:rows.values()) if (row.kind.equals("s")) {
+        ensureActive(); step("symlink",row.name);
+        android.system.Os.symlink(row.value,stageRoot.resolve(row.name).toString());
+      }
       require(done==total,"incomplete install");
-      Files.write(staging.resolve("complete"),header[1].getBytes(StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
-      ensureActive(); Files.move(staging,installed,StandardCopyOption.ATOMIC_MOVE); staging=null;
+      step("write-install-marker",""); Files.write(staging.resolve("complete"),header[1].getBytes(StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
+      ensureActive(); step("activate-install",""); Files.move(staging,installed,StandardCopyOption.ATOMIC_MOVE); staging=null;
       return root;
-    } finally { if (staging!=null) deleteTree(staging); }
+    } finally {
+      // A cleanup exception must not replace the actual installation failure.
+      if (staging!=null) try { deleteTree(staging); } catch (IOException | RuntimeException cleanup) {
+        android.util.Log.w("ChatDemoHarness","Incomplete staging cleanup: "+cleanup.getClass().getSimpleName());
+      }
+    }
   }
 
   private void runFixedCheck() {
     try {
-      Path root=install(); ensureActive(); phase="starting";
+      Path root=install(); ensureActive(); phase="starting"; step("prepare-proot","");
       File lib=new File(getContext().getApplicationInfo().nativeLibraryDir);
       File tmp=new File(getContext().getCacheDir(),"harness-proot");
       require(tmp.isDirectory() || tmp.mkdirs(),"temporary directory unavailable");
@@ -216,8 +246,8 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       Map<String,String> env=pb.environment();
       env.clear(); env.put("PATH","/system/bin"); env.put("PROOT_TMP_DIR",tmp.getAbsolutePath());
       env.put("PROOT_LOADER",new File(lib,"libproot-loader.so").getAbsolutePath());
-      ensureActive(); Process child=pb.start(); process=child; if(cancelled) child.destroyForcibly();
-      phase="sdk-smoke";
+      ensureActive(); step("start-native-proot",""); Process child=pb.start(); process=child; if(cancelled) child.destroyForcibly();
+      phase="sdk-smoke"; step("run-fixed-sdk-fixture","");
       final boolean[] markers=new boolean[2];
       final String[] diagnostic={""};
       Thread reader=new Thread(()->{
@@ -246,15 +276,23 @@ public final class ChatDemoHarnessPlugin extends Plugin {
         "SDK smoke exit "+child.exitValue()+" "+diagnostic[0]+" (OpenAI="+markers[0]+", Anthropic="+markers[1]+")");
       phase="smoke-passed"; result="both-protocols-passed";
     } catch(Exception e) {
+      String failedPhase=phase;
       phase=cancelled?"cancelled":"error";
-      // Only publish own fixed stage messages or the exception class, not filesystem paths.
+      // Only fixed operation names, verified archive-relative paths and known error classes.
+      // Never display Android host paths, raw exception messages or credentials.
       String message=e.getMessage();
-      detail=e instanceof IOException && message!=null &&
-        (message.startsWith("SDK smoke") || message.equals("insufficient storage") || message.equals("file integrity failure"))
-        ? message : e.getClass().getSimpleName();
+      String classification=e.getClass().getSimpleName();
+      if(e instanceof android.system.ErrnoException) classification+=" errno="+((android.system.ErrnoException)e).errno;
+      if(e instanceof IOException && message!=null) {
+        if(message.startsWith("SDK smoke") || message.equals("insufficient storage") || message.equals("file integrity failure") || message.equals("copy integrity failure") || message.equals("expanded copy size limit")) classification=message;
+        else if(message.contains("Permission denied")) classification+=" (permission-denied)";
+        else if(message.contains("Exec format error")) classification+=" (exec-format)";
+      }
+      String location=safeName(guestPath)?guestPath.substring(0,Math.min(guestPath.length(),240)):"";
+      detail=failedPhase+" / "+operation+" · "+classification+(location.isEmpty()?"":" · guest:/"+location);
       result="not-passed";
     } finally {
-      Process p=process; if(p!=null && p.isAlive()) p.destroyForcibly(); process=null; running=false;
+      Process p=process; if(p!=null && p.isAlive()) p.destroyForcibly(); process=null; running=false; CHECK_ACTIVE.set(false);
     }
   }
 }
