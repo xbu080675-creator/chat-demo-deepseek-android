@@ -21,6 +21,7 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
   const [presets,setPresets]=useState<McpPreset[]>(()=>{try{return loadMcpPresets()}catch{return []}})
   const [presetName,setPresetName]=useState('')
   const [webInput,setWebInput]=useState(value.webUrls?.join('\n')??'')
+  const [researchKey,setResearchKey]=useState(value.researchKey??'')
   const documentIds=(value.documents??[]).map(d=>d.alias.slice(4,-4))
   const toggleDocument=(id:string)=>{try{const ids=documentIds.includes(id)?documentIds.filter(x=>x!==id):[...documentIds,id];onChange({...value,documents:ids.length?selectedDocuments(entries,ids):undefined});setError('')}catch{setError(zh?'最多选8个文档，总计256 KiB。':'Select up to 8 documents, 256 KiB total.')}}
   const savePreset=()=>{try{const cfg=mcpConfig(url,tools);const next=[...presets.filter(x=>x.name!==presetName.trim()),{name:presetName.trim(),url:cfg.mcpUrl!,tools:cfg.mcpTools!}];saveMcpPresets(next);setPresets(next);setError('')}catch{setError(zh?'服务配置无效或已达保存上限。':'Invalid preset or limit reached.')}}
@@ -71,6 +72,12 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
       {presets.map(p=><div className={styles.extensionRow} key={p.name}><span>{p.name}</span><button type="button" onClick={()=>{changeUrl(p.url);setTools(p.tools.join(", "));setPresetName(p.name)}}>{zh?"载入":"Load"}</button><button type="button" onClick={()=>{try{const next=presets.filter(x=>x.name!==p.name);saveMcpPresets(next);setPresets(next)}catch{setError(zh?"删除失败":"Delete failed")}}}>{zh?"删除":"Delete"}</button></div>)}
       <button type="button" onClick={()=>{try{onChange({...value,...mcpConfig(url,tools),mcpBearer:bearer?validateMcpBearer(bearer):undefined});setError('')}catch{setError(zh?'MCP 地址或工具名称无效':'Invalid MCP URL or tool names')}}}>{zh?'本轮连接':'Connect this turn'}</button>
       {value.mcpUrl?<div className={styles.extensionRow}><span>{value.mcpUrl}</span><button type="button" onClick={()=>onChange({...value,mcpUrl:undefined,mcpTools:undefined,mcpBearer:undefined})}>{zh?'取消连接':'Deselect'}</button></div>:null}
+    </details>
+    <details><summary>{zh?'联网研究 · 多轮搜索':'Web research · Iterative search'}</summary>
+      <small>{zh?'使用独立的 DeepSeek 官方 API Key，仅发送每次明确批准的搜索词。最多3轮查询，每轮最多2次服务端搜索。额外模型费用由该 Key 承担，不计入聊天 Token。密钥不保存；请勿输入第三方中转密钥。':'Use a separate official DeepSeek API key. Only individually approved search queries are sent. Up to 3 queries with 2 server searches each. Additional provider charges are separate from chat token totals. The key is not saved; do not enter a third-party gateway key.'}</small>
+      <input type="password" autoComplete="off" aria-label="DeepSeek search API key" placeholder={zh?'官方 DeepSeek API Key':'Official DeepSeek API key'} value={researchKey} onChange={e=>{setResearchKey(e.currentTarget.value);onChange({...value,researchKey:undefined})}}/>
+      <button type="button" onClick={()=>{try{const key=validateMcpBearer(researchKey);onChange({...value,researchKey:key});setError('')}catch{setError(zh?'搜索密钥格式无效':'Invalid search key')}}}>{zh?'启用本轮研究':'Enable research for this turn'}</button>
+      {value.researchKey?<><small>{zh?'已启用；每次查询仍需审批。':'Enabled; each query still requires approval.'}</small><button type="button" onClick={()=>{setResearchKey('');onChange({...value,researchKey:undefined})}}>{zh?'取消研究':'Disable research'}</button></>:null}
     </details>
     <details><summary>{zh?'网页读取 · 指定来源':'Web fetch · Selected sources'}</summary>
       <small>{zh?'每行一个你明确选择的 HTTPS 页面，最多6个。不自动搜索或跟随跳转；每次读取需审批，结果发送当前模型。请勿填写带私密查询参数的链接。':'Enter up to six exact HTTPS pages, one per line. No automatic search or redirects; every fetch requires approval and sends results to the model. Avoid private query parameters.'}</small>
