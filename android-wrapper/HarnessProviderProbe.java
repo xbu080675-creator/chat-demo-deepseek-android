@@ -15,6 +15,8 @@ import org.json.JSONObject;
 final class HarnessProviderProbe implements AutoCloseable {
   private static final int MAX_BODY=2*1024*1024;
   private final ServerSocket server;
+  private final int outputLimit;
+  private final java.util.function.Consumer<String> textObserver;
   private final String endpoint, model, key, token, protocol, route;
   private final OkHttpClient client=new OkHttpClient.Builder()
     .connectTimeout(20,TimeUnit.SECONDS).readTimeout(80,TimeUnit.SECONDS).callTimeout(100,TimeUnit.SECONDS)
@@ -24,6 +26,11 @@ final class HarnessProviderProbe implements AutoCloseable {
   private volatile boolean closed, forwarded;
   private volatile String status="waiting-for-sdk";
   HarnessProviderProbe(JSONObject profile) throws Exception {
+    this(profile,128,null);
+  }
+  HarnessProviderProbe(JSONObject profile,int outputLimit,java.util.function.Consumer<String> observer) throws Exception {
+    if(outputLimit<1||outputLimit>2048)throw new IOException("INVALID_LIMIT");
+    this.outputLimit=outputLimit;this.textObserver=observer;
     JSONObject provider=profile.getJSONObject("provider");
     String mode=provider.getString("mode"), base=provider.getString("baseUrl");
     if(!mode.equals("openai")&&!mode.equals("anthropic")) throw new IOException("UNSUPPORTED_PROTOCOL");
@@ -85,8 +92,8 @@ final class HarnessProviderProbe implements AutoCloseable {
     // Forward only the text-generation fields, never tool or connector declarations.
     JSONObject textBody=new JSONObject();
     for(String field:new String[]{"model","messages","system","stream","stream_options"}) if(body.has(field))textBody.put(field,body.get(field));
-    if(body.has("max_completion_tokens")&&!anthropic)textBody.put("max_completion_tokens",128);
-    else textBody.put("max_tokens",128);
+    if(body.has("max_completion_tokens")&&!anthropic)textBody.put("max_completion_tokens",outputLimit);
+    else textBody.put("max_tokens",outputLimit);
     body=textBody;
     Request.Builder builder=new Request.Builder().url(endpoint)
       .header("Accept","text/event-stream").post(RequestBody.create(body.toString(),MediaType.parse("application/json; charset=utf-8")));
@@ -105,7 +112,21 @@ final class HarnessProviderProbe implements AutoCloseable {
         while((event=stream.readLine())!=null){
           if(event.startsWith("data:")){
             String value=event.substring(5).trim();
-            if(!value.equals("[DONE]")&&!value.isEmpty())verifyTextEvent(new JSONObject(value),anthropic);
+            if(!value.equals("[DONE]")&&!value.isEmpty()){
+              JSONObject obj=new JSONObject(value);verifyTextEvent(obj,anthropic);
+              if(textObserver!=null){
+                String delta="";
+                if(anthropic&&obj.optString("type").equals("content_block_delta"))delta=obj.getJSONObject("delta").optString("text","");
+                else if(!anthropic){
+                  org.json.JSONArray choices=obj.optJSONArray("choices");
+                  if(choices!=null&&choices.length()>0){
+                    JSONObject choice=choices.getJSONObject(0),part=choice.optJSONObject("delta");
+                    if(part!=null&&choice.optInt("index",0)==0)delta=part.optString("content","");
+                  }
+                }
+                if(!delta.isEmpty())textObserver.accept(delta);
+              }
+            }
           }
           out.write((event+"\n").getBytes(StandardCharsets.UTF_8));out.flush();
         }
