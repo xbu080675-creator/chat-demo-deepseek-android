@@ -1,0 +1,52 @@
+/** User-selected extension capabilities are snapshotted per turn, never granted by a model. */
+export type HarnessExtensions={skillName?:string;skillText?:string;knowledgeText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[]}
+export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'skill';skillName?:string}
+export const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`] as const
+const KEY='chatdemo.harness.library.v1'
+const bytes=(v:string)=>new TextEncoder().encode(v).length
+export function parseSkillName(text:string):string{
+  const front=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1]
+  const name=front?.match(/^name:\s*([a-z][a-z0-9-]{0,47})\s*$/m)?.[1]
+  if(!name||!front?.match(/^description:\s*\S/m))throw Error('SKILL_INVALID')
+  return name
+}
+export function validateLibrary(value:unknown):LibraryEntry[]{
+  if(!Array.isArray(value)||value.length>24)throw Error('LIBRARY_LIMIT')
+  const ids=new Set<string>()
+  return value.map(v=>{
+    if(!v||typeof v.id!=='string'||! /^[A-Za-z0-9_-]{1,100}$/.test(v.id)||ids.has(v.id)||typeof v.name!=='string'||v.name.length>160||typeof v.text!=='string'||!v.text.trim()||v.text.includes('\u0000')||bytes(v.text)>8192||!['skill','knowledge'].includes(v.kind))throw Error('LIBRARY_INVALID')
+    ids.add(v.id)
+    return {id:v.id,name:v.name,text:v.text,kind:v.kind,...(v.kind==='skill'?{skillName:parseSkillName(v.text)}:{})}
+  })
+}
+export function loadLibrary():LibraryEntry[]{
+  const raw=localStorage.getItem(KEY);return raw?validateLibrary(JSON.parse(raw)):[]
+}
+export function saveLibrary(entries:LibraryEntry[]):void{localStorage.setItem(KEY,JSON.stringify(validateLibrary(entries)))}
+function tokens(s:string):string[]{
+  const words=s.toLowerCase().match(/[a-z0-9_]{2,}|[\p{Script=Han}]+/gu)??[]
+  return [...new Set(words.flatMap(w=>/^[\p{Script=Han}]+$/u.test(w)?Array.from(w).flatMap((c,i,a)=>i<a.length-1?[c,c+a[i+1]]:[c]):[w]))].slice(0,100)
+}
+export function retrieveKnowledge(entries:LibraryEntry[],query:string):string{
+  const terms=tokens(query)
+  if(!terms.length)return ''
+  const chunks=entries.filter(e=>e.kind==='knowledge').flatMap(e=>{
+    const lines=e.text.split(/\r?\n/);const parts:{text:string;line:number}[]=[]
+    for(let i=0;i<lines.length;i++){const line=lines[i];for(let j=0;j<Math.max(1,line.length);j+=500)parts.push({text:line.slice(j,j+500),line:i+1})}
+    const result:{text:string;score:number}[]=[]
+    for(let i=0;i<parts.length;i+=3){
+      const p=parts.slice(i,i+3),text=p.map(x=>x.text).join('\n'),hay=(e.name+' '+text).toLowerCase()
+      const score=terms.reduce((n,t)=>n+(hay.includes(t)?t.length:0),0)
+      if(score)result.push({text:'[Source: '+e.name.replace(/[\r\n]/g,' ')+' | lines '+p[0].line+'–'+p[p.length-1].line+']\n'+text,score})
+    }
+    return result
+  }).sort((a,b)=>b.score-a.score)
+  let result=''
+  for(const chunk of chunks.slice(0,8)){const next=result+(result?'\n\n':'')+chunk.text;if(bytes(next)<=8192)result=next}
+  return result
+}
+export function mcpConfig(url:string,tools:string):Pick<HarnessExtensions,'mcpUrl'|'mcpTools'>{
+  const u=new URL(url.trim()),names=[...new Set(tools.split(/[\s,]+/).filter(Boolean))]
+  if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.href.length>1024||!names.length||names.length>12||names.some(n=>!/^[A-Za-z0-9_-]{1,40}$/.test(n)))throw Error('MCP_CONFIG_INVALID')
+  return {mcpUrl:u.href,mcpTools:names}
+}

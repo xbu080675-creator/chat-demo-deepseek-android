@@ -132,6 +132,27 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       }catch(Exception e){call.reject("HARNESS_SESSION_CLEANUP_FAILED");}
     },"harness-session-cleanup").start();
   }
+  private static org.json.JSONObject validateExtensions(org.json.JSONObject input,boolean readTool)throws Exception{
+    if(input==null)return new org.json.JSONObject();
+    if(!readTool&&input.length()>0)throw new IOException("EXTENSION_DISABLED");
+    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","skillName","skillText","shellCommand","mcpUrl","mcpTools"));
+    for(Iterator<String> keys=input.keys();keys.hasNext();)if(!allowed.contains(keys.next()))throw new IOException("EXTENSION_CONFIG_INVALID");
+    for(String key:new String[]{"knowledgeText","skillText"})if(input.has(key)){
+      Object value=input.get(key);if(!(value instanceof String)||((String)value).trim().isEmpty()||((String)value).indexOf(0)>=0||((String)value).getBytes(StandardCharsets.UTF_8).length>8192)throw new IOException("EXTENSION_TEXT_INVALID");
+    }
+    if(input.has("skillName")!=input.has("skillText"))throw new IOException("SKILL_INVALID");
+    if(input.has("skillName")&&(!(input.get("skillName") instanceof String)||!input.getString("skillName").matches("[a-z][a-z0-9-]{0,47}")))throw new IOException("SKILL_INVALID");
+    if(input.has("shellCommand")&&(!(input.get("shellCommand") instanceof String)||!HarnessToolPolicy.SHELL_COMMANDS.contains(input.getString("shellCommand"))))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");
+    if(input.has("mcpUrl")!=input.has("mcpTools"))throw new IOException("MCP_CONFIG_INVALID");
+    if(input.has("mcpUrl")){
+      String url=input.getString("mcpUrl");java.net.URI uri=new java.net.URI(url);
+      if(url.length()>1024||!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null)throw new IOException("MCP_URL_INVALID");
+      org.json.JSONArray names=input.getJSONArray("mcpTools");Set<String> seen=new HashSet<>();
+      if(names.length()<1||names.length()>12)throw new IOException("MCP_TOOL_LIMIT");
+      for(int i=0;i<names.length();i++)if(!(names.get(i) instanceof String)||!names.getString(i).matches("[A-Za-z0-9_-]{1,40}")||!seen.add(names.getString(i)))throw new IOException("MCP_TOOL_INVALID");
+    }
+    return new org.json.JSONObject(input.toString());
+  }
   @PluginMethod public synchronized void startChat(PluginCall call){
     String id=call.getString("requestId",""),profileId=call.getString("profileId",""),base=call.getString("baseUrl",""),
       mode=call.getString("mode",""),model=call.getString("model",""),prompt=call.getString("prompt",""),conversation=call.getString("conversationId","");
@@ -145,6 +166,9 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(readTool&&(!"openai".equals(mode)||thinking||search)){CHECK_ACTIVE.set(false);call.reject("TOOL_MODE_REQUIRES_PLAIN_OPENAI");return;}
     boolean writeTool=Boolean.TRUE.equals(call.getBoolean("writeTool",false));
     if(writeTool&&(!readTool||conversation.isEmpty())){CHECK_ACTIVE.set(false);call.reject("TOOL_WRITE_NOT_ALLOWED");return;}
+    final org.json.JSONObject extensions;
+    try{extensions=validateExtensions(call.getObject("extensions"),readTool);}
+    catch(Exception e){CHECK_ACTIVE.set(false);call.reject("EXTENSION_CONFIG_INVALID");return;}
     String workspaceText=call.getString("workspaceText");
     if(workspaceText!=null&&(!readTool||workspaceText.trim().isEmpty()||workspaceText.indexOf(0)>=0||workspaceText.getBytes(StandardCharsets.UTF_8).length>8192)){CHECK_ACTIVE.set(false);call.reject("WORKSPACE_FILE_INVALID");return;}
     lastToolSnapshot=new String[]{"","","","",""};
@@ -160,7 +184,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       phase="smoke-passed";running=false;activeConversation="";CHECK_ACTIVE.set(false);call.reject("BACKGROUND_START_FAILED");return;
     }
     final HarnessTaskJournal journal=activeJournal;
-    new Thread(()->runChat(id,profileId,base,mode,model,prompt,thinking,search,conversation,readTool,workspaceText,writeTool,journal),"harness-chat").start();
+    new Thread(()->runChat(id,profileId,base,mode,model,prompt,thinking,search,conversation,readTool,workspaceText,writeTool,extensions,journal),"harness-chat").start();
     call.resolve(chatSnapshot());
   }
   @PluginMethod public void pollChat(PluginCall call){
@@ -248,7 +272,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(!chatId.equals(call.getString("requestId",""))||!"running".equals(chatState)||active==null||!active.decideRead(call.getString("approvalId",""),call.getString("toolPath",""),Boolean.TRUE.equals(call.getBoolean("allow",false)))){call.reject("TOOL_APPROVAL_STALE");return;}
     call.resolve();
   }
-  private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search,String conversation,boolean readTool,String workspaceText,boolean writeTool,HarnessTaskJournal journal){
+  private void runChat(String id,String profileId,String base,String mode,String model,String prompt,boolean thinking,boolean search,String conversation,boolean readTool,String workspaceText,boolean writeTool,org.json.JSONObject extensions,HarnessTaskJournal journal){
     Thread relayThread=null;
     String terminal="error";
     try{
@@ -267,6 +291,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       },thinking,search,event->observeChatEvent(event,mode.equals("anthropic"),thinking),readTool);relay=probe;
       if(workspaceText!=null)probe.enableSelectedFile();
       if(writeTool)probe.enableWrite();
+      probe.enableExtensions(extensions);
       if(journal!=null)probe.observeToolState(state->journal.record("tool-"+state,"awaiting-approval".equals(state)?"waiting-approval":"running"));
       relayThread=new Thread(probe::serve,"harness-chat-relay");relayThread.setDaemon(true);relayThread.start();
       ensureActive();
@@ -280,6 +305,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       org.json.JSONObject config=probe.config().put("prompt",prompt).put("readTool",readTool);
       if(workspaceText!=null)config.put("workspaceText",workspaceText);
       if(writeTool)config.put("writeTool",true);
+      if(extensions.length()>0)config.put("extensions",extensions);
       if(mirror!=null){
         config.put("sessionDir","/opt/chatdemo/android-check/session");
         String routeKey=hex(MessageDigest.getInstance("SHA-256").digest(

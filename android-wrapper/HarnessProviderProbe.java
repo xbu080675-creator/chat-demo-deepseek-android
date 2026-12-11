@@ -30,6 +30,12 @@ final class HarnessProviderProbe implements AutoCloseable {
   void enableWrite(){toolPolicy.enableWrite();}
   String approvedWrite(){return toolPolicy.expectedOutput();}
   void enableSelectedFile(){toolPolicy.enableInput();}
+  void enableExtensions(JSONObject ext)throws Exception{
+    if(ext.has("knowledgeText"))toolPolicy.enableKnowledge();
+    if(ext.has("skillName"))toolPolicy.enableSkill(ext.getString("skillName"));
+    if(ext.has("shellCommand"))toolPolicy.enableShell(ext.getString("shellCommand"));
+    if(ext.has("mcpUrl")){List<String> names=new ArrayList<>();org.json.JSONArray array=ext.getJSONArray("mcpTools");for(int i=0;i<array.length();i++)names.add(array.getString(i));toolPolicy.enableMcp(ext.getString("mcpUrl"),names);}
+  }
   private Boolean approval;
   private static final int MAX_READ_ROUNDS=HarnessToolPolicy.MAX_ROUNDS;
   synchronized boolean decideRead(String id,String path,boolean allow){if(closed||!"awaiting-approval".equals(toolState)||approval!=null||id.isEmpty()||!id.equals(approvalId)||!pendingPath.equals(path))return false;approval=allow;notifyAll();return true;}
@@ -261,7 +267,7 @@ final class HarnessProviderProbe implements AutoCloseable {
       JSONObject parameters=new JSONObject(args.toString());Map<String,Object> input=new LinkedHashMap<>();
       for(Iterator<String> keys=parameters.keys();keys.hasNext();){String k=keys.next();input.put(k,parameters.get(k));}
       HarnessToolPolicy.Action action=toolPolicy.validate(id.toString(),name.toString(),input);
-      awaitReadApproval(action.name,action.path,action.preview);toolPolicy.approve(action);
+      awaitReadApproval(action.name,action.path,action.name.startsWith("mcp__")?parameters.toString(2):action.preview);toolPolicy.approve(action);
       status="tool-forwarded";
     }else{
       if("tool_calls".equals(finish)||text.toString().trim().isEmpty())throw new IOException("EMPTY_TOOL_MODE_REPLY");

@@ -17,7 +17,19 @@ final class HarnessToolPolicy {
       this.id=id;this.name=name;this.path=path;this.preview=preview;this.nextOutput=nextOutput;
     }
   }
-  private boolean input,write;
+  static final String KNOWLEDGE="chatdemo-knowledge.txt";
+  static final Set<String> SHELL_COMMANDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("pwd","node --version","python3 --version","python3 -c 'print(\"Hello, World!\")'","node -e 'console.log(\"Hello, World!\")'")));
+  private boolean input,write,knowledge;
+  private String skillName,shellCommand,mcpUrl;
+  private final Set<String> mcpNames=new LinkedHashSet<>();
+  void enableKnowledge(){knowledge=true;}
+  void enableSkill(String name){skillName=name;}
+  void enableShell(String command)throws IOException{if(!SHELL_COMMANDS.contains(command))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");shellCommand=command;}
+  void enableMcp(String url,Collection<String> names)throws IOException{
+    if(names.isEmpty()||names.size()>12)throw new IOException("MCP_TOOL_LIMIT");
+    for(String name:names)if(!name.matches("[A-Za-z0-9_-]{1,40}"))throw new IOException("MCP_TOOL_INVALID");
+    mcpUrl=url;for(String name:names)mcpNames.add("mcp__mobile__"+name);
+  }
   private String expectedOutput;
   private final Map<String,Action> approved=new LinkedHashMap<>();
   private final Map<String,String> results=new HashMap<>();
@@ -29,6 +41,9 @@ final class HarnessToolPolicy {
     if(approved.size()>=MAX_CALLS)return names;
     names.add("read");
     if(write)names.add(expectedOutput==null?"write":"edit");
+    if(skillName!=null)names.add("skill");
+    if(shellCommand!=null)names.add("bash");
+    names.addAll(mcpNames);
     return names;
   }
   private static String string(Map<String,?> args,String key)throws IOException{
@@ -41,9 +56,23 @@ final class HarnessToolPolicy {
   Action validate(String id,String name,Map<String,?> args)throws IOException{
     if(!id.matches("[A-Za-z0-9_-]{1,256}")||approved.containsKey(id)||!offeredTools().contains(name))
       throw new IOException("TOOL_NOT_ALLOWED");
+    if("skill".equals(name)){
+      String skill=string(args,"name");if(args.size()!=1||!skill.equals(skillName))throw new IOException("SKILL_NOT_ALLOWED");
+      return new Action(id,name,skill,"Load selected skill instructions into the model context.",null);
+    }
+    if("bash".equals(name)){
+      String command=string(args,"command"),description=string(args,"description");
+      if(args.size()!=2||!command.equals(shellCommand)||description.length()>240)throw new IOException("SHELL_COMMAND_NOT_ALLOWED");
+      return new Action(id,name,"shell",command,null);
+    }
+    if(mcpNames.contains(name)){
+      // Preview exactly the supplied JSON-compatible arguments; the model cannot select a different server.
+      String preview=args.toString();if(preview.getBytes(StandardCharsets.UTF_8).length>8192)throw new IOException("MCP_ARGUMENT_LIMIT");
+      return new Action(id,name,mcpUrl,preview,null);
+    }
     String path=string(args,"file_path");
     if("read".equals(name)){
-      if(args.size()!=1||!(RUNTIME.equals(path)||input&&INPUT.equals(path)||expectedOutput!=null&&OUTPUT.equals(path)))
+      if(args.size()!=1||!(RUNTIME.equals(path)||input&&INPUT.equals(path)||knowledge&&KNOWLEDGE.equals(path)||expectedOutput!=null&&OUTPUT.equals(path)))
         throw new IOException("TOOL_PATH_NOT_ALLOWED");
       return new Action(id,name,path,"",null);
     }
@@ -67,6 +96,7 @@ final class HarnessToolPolicy {
     if(approved.size()>=MAX_CALLS||approved.containsKey(action.id))throw new IOException("TOOL_NOT_ALLOWED");
     approved.put(action.id,action);
     if(action.nextOutput!=null)expectedOutput=action.nextOutput;
+    if("bash".equals(action.name))shellCommand=null;
   }
   void verifyResults(Map<String,String> seen)throws IOException{
     if(!seen.keySet().equals(approved.keySet()))throw new IOException("SDK_TOOL_RESULT_MISSING");
@@ -76,7 +106,10 @@ final class HarnessToolPolicy {
       String previous=results.get(id);
       if(previous!=null&&!previous.equals(text))throw new IOException("SDK_TOOL_RESULT_CHANGED");
       boolean valid;
-      if("write".equals(a.name))valid=text.contains("Created file")&&text.contains(OUTPUT);
+      if("skill".equals(a.name))valid=text.contains("<skill_content")&&text.length()<=65536;
+      else if("bash".equals(a.name)||mcpNames.contains(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
+      else if(KNOWLEDGE.equals(a.path))valid=text.contains("CHATDEMO_KNOWLEDGE");
+      else if("write".equals(a.name))valid=text.contains("Created file")&&text.contains(OUTPUT);
       else if("edit".equals(a.name))valid=text.contains(OUTPUT)&&text.contains("has been updated successfully.");
       else if(RUNTIME.equals(a.path))valid=text.contains("CHATDEMO_RUNTIME_INFO");
       else if(INPUT.equals(a.path))valid=text.contains("CHATDEMO_SELECTED_INPUT");

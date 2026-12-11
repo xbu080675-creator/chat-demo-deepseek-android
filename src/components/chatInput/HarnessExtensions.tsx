@@ -1,0 +1,47 @@
+import { useState } from 'react'
+import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
+import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
+import styles from './ChatInput.module.css'
+export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;query:string;value:HarnessExtensions;onChange:(v:HarnessExtensions)=>void}){
+  const [entries,setEntries]=useState<LibraryEntry[]>(()=>{try{return loadLibrary()}catch{return []}})
+  const [error,setError]=useState('')
+  const [url,setUrl]=useState(value.mcpUrl??'')
+  const [tools,setTools]=useState(value.mcpTools?.join(', ')??'')
+  const [busy,setBusy]=useState(false)
+  const update=(next:LibraryEntry[])=>{saveLibrary(next);setEntries(next)}
+  const add=async(file:File,kind:LibraryEntry['kind'])=>{
+    if(busy)return;setBusy(true);setError('')
+    try{const data=await readWorkspaceText(file),entry:LibraryEntry={...data,id:crypto.randomUUID(),kind,...(kind==='skill'?{skillName:parseSkillName(data.text)}:{})};update([...entries,entry])}
+    catch{setError(zh?'导入失败：检查 UTF-8、8 KiB 上限、24 项库容量及 Skill frontmatter。':'Import failed: check UTF-8, 8 KiB limit, 24-item library and skill frontmatter.')}
+    finally{setBusy(false)}
+  }
+  const remove=(entry:LibraryEntry)=>{try{update(entries.filter(e=>e.id!==entry.id));onChange({...value,skillName:undefined,skillText:undefined,knowledgeText:undefined})}catch{setError(zh?'删除失败':'Delete failed')}}
+  const search=()=>{const text=retrieveKnowledge(entries,query);onChange({...value,knowledgeText:text||undefined});setError(text?'':zh?'当前输入未匹配知识库，请先输入任务关键词。':'No matches for the current prompt; enter task keywords first.')}
+  return <section className={styles.extensionPanel}>
+    <details><summary>{zh?'Skills · 本地技能':'Skills · Local library'}</summary>
+      <small>{zh?'导入标准 SKILL.md，明确选用后交给上游 Skills 加载器。文件仅存本机应用数据。':'Import SKILL.md and select a skill for the upstream loader. Stored in local app data.'}</small>
+      <label>{zh?'导入技能':'Import skill'}<input type="file" disabled={busy} accept=".md,text/markdown,text/plain" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void add(f,'skill')}}/></label>
+      {entries.filter(e=>e.kind==='skill').map(e=><div className={styles.extensionRow} key={e.id}><span>{e.skillName}</span><button type="button" onClick={()=>onChange({...value,skillName:e.skillName,skillText:e.text})}>{zh?'本轮使用':'Use this turn'}</button><button type="button" onClick={()=>remove(e)}>{zh?'删除':'Delete'}</button></div>)}
+      {value.skillName?<div className={styles.extensionRow}><span>{value.skillName}</span><button type="button" onClick={()=>onChange({...value,skillName:undefined,skillText:undefined})}>{zh?'取消选用':'Deselect'}</button></div>:null}
+    </details>
+    <details><summary>{zh?'知识库 · 文本检索':'Knowledge · Text retrieval'}</summary>
+      <small>{zh?'本地关键词检索，按来源与行号生成片段；选中后仍需批准读取才会发送给模型。非向量数据库。':'Local keyword retrieval with source and line labels; explicit read approval before sending to the model. Not a vector database.'}</small>
+      <label>{zh?'导入知识文件':'Import document'}<input type="file" disabled={busy} accept=".txt,.md,.csv,.json,text/*" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void add(f,'knowledge')}}/></label>
+      {entries.filter(e=>e.kind==='knowledge').map(e=><div className={styles.extensionRow} key={e.id}><span>{e.name}</span><button type="button" onClick={()=>remove(e)}>{zh?'删除':'Delete'}</button></div>)}
+      <button type="button" onClick={search}>{zh?'按当前输入检索并选用':'Retrieve for current prompt'}</button>
+      {value.knowledgeText?<><pre className={styles.toolPreview}>{value.knowledgeText}</pre><button type="button" onClick={()=>onChange({...value,knowledgeText:undefined})}>{zh?'取消选用':'Deselect'}</button></>:null}
+    </details>
+    <details><summary>{zh?'MCP · HTTPS 服务':'MCP · HTTPS server'}</summary>
+      <small>{zh?'上游 MCP Manager 连接用户指定的 HTTPS 服务；填写允许的工具原名。每次调用展示参数并单独审批。暂不支持认证、stdio 或自动安装。':'Upstream MCP Manager connects to your HTTPS server. Specify allowed raw tool names. Each call requires approval. No authentication, stdio or automatic installation yet.'}</small>
+      <input aria-label="MCP URL" placeholder="https://example.com/mcp" value={url} onChange={e=>setUrl(e.currentTarget.value)}/>
+      <input aria-label={zh?'允许的 MCP 工具':'Allowed MCP tools'} placeholder="search, lookup" value={tools} onChange={e=>setTools(e.currentTarget.value)}/>
+      <button type="button" onClick={()=>{try{onChange({...value,...mcpConfig(url,tools)});setError('')}catch{setError(zh?'MCP 地址或工具名称无效':'Invalid MCP URL or tool names')}}}>{zh?'本轮连接':'Connect this turn'}</button>
+      {value.mcpUrl?<div className={styles.extensionRow}><span>{value.mcpUrl}</span><button type="button" onClick={()=>onChange({...value,mcpUrl:undefined,mcpTools:undefined})}>{zh?'取消连接':'Deselect'}</button></div>:null}
+    </details>
+    <details><summary>Shell / Python / Node.js</summary>
+      <small>{zh?'仅开放固定诊断及 Hello World 命令，一次调用、单次批准，使用上游沙箱，不自动回退无沙箱执行。通用 Shell 仍需设备隔离验证。':'Only fixed diagnostics and Hello World, one approved call through the upstream sandbox, no unconfined fallback. General shell requires device confinement verification.'}</small>
+      <select aria-label="Shell command" value={value.shellCommand??''} onChange={e=>onChange({...value,shellCommand:e.currentTarget.value||undefined})}><option value="">{zh?'不启用':'Disabled'}</option>{shellCommands.map(c=><option key={c} value={c}>{c}</option>)}</select>
+    </details>
+    {error?<small role="alert">{error}</small>:null}
+  </section>
+}

@@ -35,6 +35,17 @@ public final class HarnessToolPolicyTest {
     denied(()->p.verifyResults(results));
     results.put("q","<path>/tmp/"+HarnessToolPolicy.OUTPUT+"</path>\n<type>file</type>");
     p.verifyResults(results);
+    HarnessToolPolicy ext=new HarnessToolPolicy();ext.enableKnowledge();ext.enableSkill("sample-skill");ext.enableShell("node --version");ext.enableMcp("https://example.com/mcp",Arrays.asList("lookup"));
+    denied(()->ext.validate("bad","skill",args("name","other")));
+    denied(()->ext.validate("bad","bash",args("command","cat /proc/self/environ","description","read secrets")));
+    denied(()->ext.validate("bad","bash",args("command","node --version","description","version","sandbox_permissions","danger-full-access")));
+    denied(()->ext.validate("bad","mcp__other__lookup",args("q","x")));
+    ext.approve(ext.validate("s","skill",args("name","sample-skill")));
+    ext.approve(ext.validate("b","bash",args("command","node --version","description","version")));
+    denied(()->ext.validate("b2","bash",args("command","node --version","description","version")));
+    ext.approve(ext.validate("k","read",args("file_path",HarnessToolPolicy.KNOWLEDGE)));
+    ext.approve(ext.validate("m","mcp__mobile__lookup",args("q","x")));
+    Map<String,String> extensionResults=new HashMap<>();extensionResults.put("s","<skill_content>test</skill_content>");extensionResults.put("b","v24.22.3");extensionResults.put("k","CHATDEMO_KNOWLEDGE");extensionResults.put("m","remote result");ext.verifyResults(extensionResults);
     System.out.println("HarnessToolPolicy: scope, budgets, exact edit preview, repeated result integrity PASS");
   }
 }

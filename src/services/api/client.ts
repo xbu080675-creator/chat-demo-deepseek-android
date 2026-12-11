@@ -219,10 +219,12 @@ export async function* streamMessage(
   conversationId?: string,
   readTool = false,
   workspaceText?: string,
-  writeTool=false
+  writeTool=false,
+  extensions?: import('../harness/extensions.js').HarnessExtensions
 ): AsyncGenerator<MessageStreamEvent> {
   const settings = useSettings.getState()
   const provider = settings.provider
+  if(extensions&&Object.keys(extensions).length&&!readTool)throw new ApiError('protocol','Extensions require an explicitly enabled workspace')
   if(writeTool&&!readTool)throw new ApiError('protocol','Write tool requires an explicitly enabled workspace')
   if(workspaceText!==undefined&&(!readTool||!workspaceText.trim()||workspaceText.includes('\u0000')||new TextEncoder().encode(workspaceText).length>8192))throw new ApiError('protocol','Invalid selected workspace text')
   if(readTool&&(settings.chatEngine!=='harness'||provider.mode!=='openai'))throw new ApiError('protocol','Read tool requires Harness with OpenAI-compatible SSE')
@@ -238,7 +240,7 @@ export async function* streamMessage(
     const prompt=JSON.stringify({system:body.system,messages})
     if(new TextEncoder().encode(prompt).length>131072)throw new ApiError('protocol',zh?'Harness 文本上下文过长，请开启新会话。':'Harness text context is too long; start a new chat.')
     try {
-      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt,thinking,search,conversationId,readTool,workspaceText,writeTool},signal,{usage: value=>provider.mode==='anthropic'?normalizeUsage(value):normalizeOpenAIUsage(value),citation:normalizeCitation})
+      yield* streamHarnessChat({profileId:settings.activeProfileId,baseUrl:provider.baseUrl,mode:provider.mode,model:body.model,prompt,thinking,search,conversationId,readTool,workspaceText,writeTool,extensions},signal,{usage: value=>provider.mode==='anthropic'?normalizeUsage(value):normalizeOpenAIUsage(value),citation:normalizeCitation})
     } catch(error) {
       if(signal.aborted)throw error
       throw new ApiError('stream',error instanceof Error?error.message:String(error))
