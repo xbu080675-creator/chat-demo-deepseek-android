@@ -10,12 +10,19 @@ export type HarnessPlatformInfo = {
   totalBytes?: number
   result?: string
   detail?: string
+  realReady?: boolean
+  realBusy?: boolean
+  realState?: string
+  realResponse?: string
+  realDetail?: string
 }
 
+export type HarnessTextRequest = { profileId: string; mode: 'openai' | 'anthropic'; baseUrl: string; model: string; prompt: string }
 type NativeHarness = {
   platformInfo: () => Promise<HarnessPlatformInfo>
   installAndCheck?: () => Promise<HarnessPlatformInfo>
   cancelCheck?: () => Promise<HarnessPlatformInfo>
+  runText?: (request: HarnessTextRequest) => Promise<HarnessPlatformInfo>
 }
 function nativeHarness(): NativeHarness | undefined {
   return (window as Window & { Capacitor?: { Plugins?: {
@@ -38,4 +45,9 @@ export async function startHarnessCheck(): Promise<HarnessPlatformInfo | null> {
 export async function cancelHarnessCheck(): Promise<HarnessPlatformInfo | null> {
   const native = nativeHarness()
   return native?.cancelCheck ? validate(await native.cancelCheck()) : null
+}
+
+export async function startHarnessText(request: HarnessTextRequest): Promise<HarnessPlatformInfo | null> {
+  const native = nativeHarness()
+  return native?.runText ? validate(await native.runText(request)) : null
 }
