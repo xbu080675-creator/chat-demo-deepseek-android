@@ -83,8 +83,8 @@ final class HarnessApiRelay implements AutoCloseable {
         if(block==null||!"text".equals(block.optString("type"))||!(block.opt("text") instanceof String)) return false;
       }
     }
-    if(body.has("max_tokens") && (body.optInt("max_tokens",-1)<1||body.optInt("max_tokens",-1)>4096)) return false;
-    if(body.has("max_completion_tokens")&&(body.optInt("max_completion_tokens",-1)<1||body.optInt("max_completion_tokens",-1)>4096)) return false;
+    if(body.has("max_tokens") && (body.optInt("max_tokens",-1)<1||body.optInt("max_tokens",-1)>2048)) return false;
+    if(body.has("max_completion_tokens")&&(body.optInt("max_completion_tokens",-1)<1||body.optInt("max_completion_tokens",-1)>2048)) return false;
     return true;
   }
   private void serve() {
@@ -118,7 +118,7 @@ final class HarnessApiRelay implements AutoCloseable {
           if(!body.has("max_tokens")&&!body.has("max_completion_tokens")) body.put("max_tokens",2048);
           if(!forwarded.compareAndSet(false,true)) { reject(out,429,"SINGLE_TURN_ONLY"); return; }
           String url=route.base+(anthropic?"/messages":"/chat/completions");
-          Request.Builder req=new Request.Builder().url(url).post(RequestBody.create(body.toString(),MediaType.get("application/json")))
+          Request.Builder req=new Request.Builder().url(url).post(RequestBody.create(body.toString().getBytes(StandardCharsets.UTF_8),MediaType.get("application/json")))
             .header("Accept","text/event-stream");
           if(anthropic) req.header("x-api-key",route.key).header("anthropic-version","2023-06-01");
           else req.header("Authorization","Bearer "+route.key);
