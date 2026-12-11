@@ -41,6 +41,7 @@ class PackTests(unittest.TestCase):
                 self.assertIn(b"h\t0\tusr/bin/node2\tusr/bin/node\t", body)
                 self.assertEqual(z.read("usr/bin/node"), b"abc")
                 self.assertIn("opt/chatdemo/android-check/smoke.mjs", z.namelist())
+                self.assertIn("opt/chatdemo/android-check/real-probe.mjs", z.namelist())
                 self.assertNotIn("etc/hostname", z.namelist())
         self.fixture([("usr/bin/node", tarfile.REGTYPE, b"abc"),
                       ("bin", tarfile.SYMTYPE, "usr/bin"),
