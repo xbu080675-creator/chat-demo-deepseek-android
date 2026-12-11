@@ -25,6 +25,9 @@ s, n = re.subn(r'versionName\s+["\'][^"\']+["\']', 'versionName "'+version+'"', 
 assert n == 1
 s += '\n\ndependencies { implementation "com.squareup.okhttp3:okhttp:4.12.0" }\n'
 s += '\n\ndependencies { implementation "dev.rikka.shizuku:api:13.1.5"; implementation "dev.rikka.shizuku:provider:13.1.5" }\n'
+s += '\n\nrepositories { maven { url "https://jitpack.io"; content { includeGroup "com.github.MuntashirAkon"; includeGroup "com.github.MuntashirAkon.spake2-java" } } }\n'
+s += '\n\ndependencies { implementation "com.github.MuntashirAkon:libadb-android:3.1.1"; implementation "org.conscrypt:conscrypt-android:2.5.3"; implementation "org.bouncycastle:bcpkix-jdk15to18:1.81" }\n'
+s += '\n\nandroid { packagingOptions { resources { excludes += ["META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt"] } } }\n'
 gradle.write_text(s)
 manifest = root / 'app/src/main/AndroidManifest.xml'
 ns = 'http://schemas.android.com/apk/res/android'
@@ -44,6 +47,7 @@ ET.SubElement(app, 'provider', {
     a+'multiprocess':'false', a+'enabled':'true', a+'exported':'true',
     a+'permission':'android.permission.INTERACT_ACROSS_USERS_FULL',
 })
+ET.SubElement(app, 'service', {a+'name':'.LocalAdbService', a+'exported':'false', a+'process':':local_adb', a+'stopWithTask':'true'})
 ET.SubElement(app, 'service', {
     a+'name':'.GenerationForegroundService',
     a+'exported':'false',
@@ -97,6 +101,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ChatDemoBillingPlugin.class);
     registerPlugin(ChatDemoHarnessPlugin.class);
     registerPlugin(ChatDemoDevicePlugin.class);
+    registerPlugin(ChatDemoAdbPlugin.class);
     registerPlugin(ChatDemoVaultPlugin.class);
     super.onCreate(savedInstanceState);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
@@ -170,5 +175,5 @@ public class ChatDemoBarsPlugin extends Plugin {
 
 (java / 'RuntimeFiles.java').write_text((Path(__file__).parent / 'RuntimeFiles.java').read_text())
 
-for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProviderProbe.java', 'HarnessTaskJournal.java', 'HarnessToolPolicy.java', 'HarnessUsageAccumulator.java', 'DeviceReadService.java', 'HarnessMcpDiscovery.java']:
+for filename in ['ApiKeyVault.java', 'ChatDemoVaultPlugin.java', 'HarnessProviderProbe.java', 'HarnessTaskJournal.java', 'HarnessToolPolicy.java', 'HarnessUsageAccumulator.java', 'DeviceReadService.java', 'HarnessMcpDiscovery.java', 'LocalAdbService.java', 'ChatDemoAdbPlugin.java']:
     (java / filename).write_text((Path(__file__).parent / filename).read_text())

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
 import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
+import { LocalAdbPanel } from './LocalAdbPanel.js'
 import styles from './ChatInput.module.css'
 export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;query:string;value:HarnessExtensions;onChange:(v:HarnessExtensions)=>void}){
   const [entries,setEntries]=useState<LibraryEntry[]>(()=>{try{return loadLibrary()}catch{return []}})
@@ -70,11 +71,12 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
       <select aria-label="Shell command" value={value.shellCommand??''} onChange={e=>onChange({...value,shellCommand:e.currentTarget.value||undefined})}><option value="">{zh?'不启用':'Disabled'}</option>{shellCommands.map(c=><option key={c} value={c}>{c}</option>)}</select>
     </details>
     <details><summary>{zh?'设备 · Shizuku / ADB':'Device · Shizuku / ADB'}</summary>
-      <small>{zh?'Shizuku 已授权后可真实读取屏幕尺寸与密度。仅查询，不修改设置；数据选用后仍需 Agent 读取审批。ADB 独立配对尚未接通，下方仅打开系统开发者选项。':'After Shizuku authorization, read actual display size and density. No settings changes. Agent read approval is still required. ADB pairing is not implemented; the button only opens Android developer options.'}</small>
+      <small>{zh?'Shizuku 已授权后可真实读取屏幕尺寸与密度。仅查询，不修改设置；数据选用后仍需 Agent 读取审批。ADB 独立本机配对入口见下方。':'After Shizuku authorization, read actual display size and density. No settings changes. Agent read approval is still required. The local ADB pairing panel is below.'}</small>
       <button type="button" disabled={deviceBusy} onClick={async()=>{if(!window.confirm(zh?'允许通过 Shizuku 查询当前屏幕尺寸与密度？':'Allow Shizuku to query current display size and density?'))return;setDeviceBusy(true);setError('');try{const text=await readDeviceDisplay();onChange({...value,deviceText:text})}catch{setError(zh?'设备查询失败：请检查 Shizuku 服务和授权。':'Device query failed; check Shizuku service and permission.')}finally{setDeviceBusy(false)}}}>{deviceBusy?(zh?'查询中':'Querying'):(zh?'读取设备显示信息':'Read display information')}</button>
       {value.deviceText?<><pre className={styles.toolPreview}>{value.deviceText}</pre><button type="button" onClick={()=>onChange({...value,deviceText:undefined})}>{zh?'取消选用':'Deselect'}</button></>:null}
       <button type="button" onClick={()=>void openDeviceDeveloperOptions().catch(()=>setError(zh?'无法打开系统设置':'Cannot open system settings'))}>{zh?'打开 Android 开发者选项':'Open Android developer options'}</button>
     </details>
+    <LocalAdbPanel zh={zh} onRead={text=>onChange({...value,deviceText:text})}/>
     {error?<small role="alert">{error}</small>:null}
   </section>
 }

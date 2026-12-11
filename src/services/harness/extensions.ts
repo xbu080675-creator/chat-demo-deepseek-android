@@ -110,3 +110,34 @@ export async function discoverMcp(url:string):Promise<McpDiscovery>{
   if(!native?.discoverMcp)throw Error('MCP_DISCOVERY_UNAVAILABLE')
   return validateMcpDiscovery(await native.discoverMcp({url:cfg.mcpUrl!}))
 }
+
+export type LocalAdbStatus='disconnected'|'paired'|'connected'
+type LocalAdbBridge={status?:()=>Promise<unknown>;pair?:(options:{port:number;code:string;confirmed:boolean})=>Promise<unknown>;connect?:(options:{port:number;confirmed:boolean})=>Promise<unknown>;readDisplay?:(options:{confirmed:boolean})=>Promise<unknown>;disconnect?:(options:{confirmed:boolean})=>Promise<unknown>}
+function adbBridge():LocalAdbBridge{
+  const value=(window as Window & {Capacitor?:{Plugins?:{ChatDemoAdb?:LocalAdbBridge}}}).Capacitor?.Plugins?.ChatDemoAdb
+  if(!value)throw Error('ADB_UNAVAILABLE');return value
+}
+export function adbPort(text:string):number{
+  if(!/^[0-9]{4,5}$/.test(text))throw Error('ADB_PORT_INVALID')
+  const value=Number(text);if(value<1024||value>65535)throw Error('ADB_PORT_INVALID');return value
+}
+function adbState(value:unknown):LocalAdbStatus{
+  const state=(value as {status?:unknown}|null)?.status
+  if(state!=='disconnected'&&state!=='paired'&&state!=='connected')throw Error('ADB_STATUS_INVALID')
+  return state
+}
+export async function getLocalAdbStatus():Promise<LocalAdbStatus>{const native=adbBridge();if(!native.status)throw Error('ADB_UNAVAILABLE');return adbState(await native.status())}
+export async function pairLocalAdb(port:string,code:string):Promise<LocalAdbStatus>{
+  if(!/^[0-9]{6}$/.test(code))throw Error('ADB_PAIR_INVALID')
+  const native=adbBridge();if(!native.pair)throw Error('ADB_UNAVAILABLE')
+  return adbState(await native.pair({port:adbPort(port),code,confirmed:true}))
+}
+export async function connectLocalAdb(port:string):Promise<LocalAdbStatus>{const native=adbBridge();if(!native.connect)throw Error('ADB_UNAVAILABLE');return adbState(await native.connect({port:adbPort(port),confirmed:true}))}
+export async function disconnectLocalAdb():Promise<LocalAdbStatus>{const native=adbBridge();if(!native.disconnect)throw Error('ADB_UNAVAILABLE');return adbState(await native.disconnect({confirmed:true}))}
+export async function readLocalAdbDisplay():Promise<string>{
+  const native=adbBridge();if(!native.readDisplay)throw Error('ADB_UNAVAILABLE')
+  const value=await native.readDisplay({confirmed:true});if(adbState(value)!=='connected')throw Error('ADB_NOT_CONNECTED')
+  const v=value as Record<string,unknown>
+  if(v.backend!=='adb'||typeof v.displaySize!=='string'||typeof v.displayDensity!=='string'||v.displaySize.length>2048||v.displayDensity.length>2048)throw Error('ADB_RESULT_INVALID')
+  return 'Backend: Local ADB\n'+v.displaySize+'\n'+v.displayDensity
+}
