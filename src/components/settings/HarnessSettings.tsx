@@ -49,7 +49,7 @@ export function HarnessSettings() {
   const stageLabel = stage ? stages[stage]?.[zh ? 0 : 1] ?? stage : (zh ? '读取中' : 'Reading')
   return <><section className={styles.section}>
     <strong>Harness · {zh ? '接入预检' : 'Integration preflight'}</strong>
-    <small>{zh ? '整包引擎独立于普通聊天。先本地双协议自测，再手动测试真实 API；设备工具仍关闭。' : 'The full engine is independent of chat. Run the local smoke first, then an explicit real API probe; device tools remain disabled.'}</small>
+    <small>{zh ? '引擎与 APP 独立更新。已安装的同版本运行时会自动复用，必要时仅执行本地自测；真实 API 测试仍须手动确认。' : 'The engine updates independently of the app. Existing matching installations are reused, with an offline check only when necessary. Real API testing remains explicit.'}</small>
     {plan.status === 'preview' ? <>
       <small>{zh ? 'API 协议：' : 'API protocol: '}{plan.protocol}</small>
       <small>{zh ? '当前模型：' : 'Model: '}{plan.modelId}</small>
@@ -72,6 +72,7 @@ export function HarnessSettings() {
       <small>Android SDK {platform.sdkInt} · ABI {platform.abis.join(', ')}</small>
       {typeof platform.availableBytes === 'number' ? <small>{zh ? '应用所在分区可用空间：' : 'Available app-volume space: '}{(platform.availableBytes / 1073741824).toFixed(2)} GiB</small> : null}
       {platform.bundled ? <>
+        {platform.installedRuntime ? <small>{zh ? '完整运行时已安装 · 本次更新复用本机环境' : 'Runtime installed · local environment reused'}</small> : null}
         {platform.busy ? <>
           <progress value={byteProgress && platform.totalBytes ? platform.completedBytes ?? 0 : undefined} max={byteProgress && platform.totalBytes ? platform.totalBytes : undefined}/>
           <small>{stageLabel}{byteProgress && platform.totalBytes ? ' · '+Math.floor((platform.completedBytes ?? 0)*100/platform.totalBytes)+'%' : ''}</small>
@@ -84,7 +85,7 @@ export function HarnessSettings() {
           try { setPlatform(await startHarnessCheck()) }
           catch { setPlatformStatus(zh ? '无法开始运行时检查' : 'Unable to start runtime check') }
           finally { setChecking(false) }
-        }}>{zh ? '安装并启动完整 Harness 自测' : 'Install and start full Harness self-test'}</button>}
+        }}>{platform.installedRuntime ? (zh ? '重新执行本地自测（不重装）' : 'Rerun offline check (no reinstall)') : (zh ? '首次安装并启动 Harness' : 'Install and start Harness')}</button>}
         {platform.detail ? <small role="status" style={{overflowWrap: "anywhere", userSelect: "text"}}>{platform.detail}</small> : null}
         {stage === 'smoke-passed' && plan.status === 'preview' && hasKey && !platform.busy ? <button type="button" disabled={checking} onClick={async () => {
           if (!window.confirm(zh ? '向当前已保存的 API 发送一次固定问候测试（最多请求 128 个输出 Token，可能产生费用）。不发送聊天历史，不启用工具。继续？' : 'Send one fixed greeting probe to the saved API (up to 128 requested output tokens; may incur a charge). No chat history or tools. Continue?')) return
