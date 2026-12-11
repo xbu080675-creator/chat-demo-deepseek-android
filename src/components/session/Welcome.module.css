@@ -75,3 +75,9 @@
 }
 
 .greeting{flex-direction:column;gap:14px}.greeting>span{font-size:clamp(17px,4.4vw,23px);font-weight:500;line-height:1.5}
+
+@media (max-width:767px) {
+  .welcome { padding:0 8px 4px; }
+  .greeting { padding:0 14px; text-align:center; }
+  .caveat { font-size:10px; line-height:13px; padding:3px 0 0; }
+}

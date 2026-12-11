@@ -33,3 +33,11 @@
 .header > button:not(.title) { background: var(--jelly-control); box-shadow: var(--jelly-reflection); }
 .title { background: transparent; border: 0; box-shadow: none; margin-inline: 5px; border-radius: 12px; font-size: 14px; font-weight: 500; }
 .title small { font-size: 11px; font-weight: 400; }
+
+@media (max-width:767px) {
+  .header { height:52px; padding:2px 8px; gap:2px; background:var(--dsw-alias-bg-base); border-bottom:1px solid var(--dsw-alias-border-l2); }
+  .header > button:not(.title) { width:44px; height:44px; border-radius:12px; background:transparent; box-shadow:none; }
+  .title { min-height:44px; margin:0 3px; align-items:flex-start; padding:3px 8px; font-size:15px; font-weight:600; }
+  .title small { font-size:12px; line-height:16px; }
+  .title:active,.header > button:not(.title):active { background:var(--dsw-alias-interactive-bg-hover); }
+}

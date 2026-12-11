@@ -68,3 +68,6 @@
 }
 
 .frame { background: var(--jelly-environment); }
+
+/* Native root supplies system/IME safe insets; web layout uses its available bounds. */
+.frame { background: var(--dsw-alias-bg-base); }

@@ -5,13 +5,13 @@ import { useTheme } from './theme.js'
  * Uses the MIT upstream GlassRenderer; each local scene is synthetic artwork,
  * not a capture of chat contents. Native DOM keeps all text and actions.
  */
-export function useOpticalStage() {
+export function useOpticalStage(enabled=true) {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const theme = useTheme()
   useEffect(() => {
     const stage = stageRef.current, canvas = canvasRef.current
-    if (!stage || !canvas || !('WebGL2RenderingContext' in window)) return
+    if (!enabled || !stage || !canvas || !('WebGL2RenderingContext' in window)) return
     const dark = theme === 'dark'
     let disposed = false
     let renderer: { destroy(): void; invalidate(duration?: number, geometry?: boolean): void } | undefined
@@ -56,6 +56,6 @@ export function useOpticalStage() {
       stage.removeEventListener('pointercancel', press)
       try { renderer?.destroy() } finally { clear() }
     }
-  }, [theme])
+  }, [theme,enabled])
   return { stageRef, canvasRef }
 }

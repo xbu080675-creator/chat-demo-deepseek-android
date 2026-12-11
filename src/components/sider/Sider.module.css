@@ -274,3 +274,10 @@
 .newChat { background: var(--jelly-control); box-shadow: var(--jelly-reflection); }
 .mobile .sectionHeader { font-size: 12px; background: var(--jelly-sidebar); }
 .mobile .listWrap { margin-top: 14px; }
+
+@media (max-width:767px) {
+  .drawer .mobile { width:min(330px,calc(100vw - 42px)); border-radius:0 16px 16px 0; box-shadow:4px 0 16px #0002; background:var(--dsw-alias-bg-base); border-right:1px solid var(--dsw-alias-border-l2); }
+  .mobile .listWrap { margin-top:8px; }
+  .mobile .sectionHeader { background:var(--dsw-alias-bg-base); }
+  .newChat { border-radius:12px; box-shadow:none; }
+}

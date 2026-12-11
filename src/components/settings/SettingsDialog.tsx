@@ -53,7 +53,7 @@ export const SettingsDialog = () => {
 type Page = Exclude<SettingsSection,'home'|'data'|'general'>
 const groups: {id:Page; zh:string; en:string; sub:string; enSub:string; icon:string}[]=[
   {id:'provider',zh:'模型与 API',en:'Models & API',sub:'连接档案、模型、协议与费用',enSub:'Profiles, models, protocols and costs',icon:'api'},
-  {id:'harness',zh:'Harness 与 Agent',en:'Harness & Agent',sub:'执行引擎、运行环境与诊断',enSub:'Engine, runtime and diagnostics',icon:'agent'},
+  {id:'harness',zh:'本机引擎',en:'Local engine',sub:'执行引擎、运行环境与诊断',enSub:'Engine, runtime and diagnostics',icon:'agent'},
   {id:'appearance',zh:'个性化',en:'Appearance',sub:'主题、大肥鱼与美化资源包',enSub:'Theme, mascot and art packs',icon:'art'},
   {id:'preferences',zh:'通用偏好',en:'Preferences',sub:'语言、朗读和位置',enSub:'Language, voice and location',icon:'settings'},
   {id:'privacy',zh:'安全与设备',en:'Security & device',sub:'系统密钥库、Shizuku、后台保护',enSub:'Vault, Shizuku and background protection',icon:'shield'},
@@ -81,7 +81,7 @@ const SettingsContent = ({historyImport}:{historyImport:ReturnType<typeof useHis
     <Modal title={page?(zh?page.zh:page.en):t('settings')} closable className={clsx(styles.dialog,'settings-hub')} mainClassName={styles.dialogMain} onClose={dismiss} onBack={section==='home'?undefined:()=>{if(!historyDelete.busy)openSettings('home')}}>
       <div ref={contentRef} className={clsx(styles.content,'settings-hub-content')}>
         {section==='home'?<>
-          <div className="settings-overview"><div className="settings-overview-mark"><HubIcon name="agent"/></div><div><strong>{zh?'AI 工作空间':'AI workspace'}</strong><small>{engine==='harness'?'Harness · '+(zh?'文本模式':'Text mode'):(zh?'普通聊天':'Direct chat')} · v{APP_VERSION}</small><small>{hasKey?model:(zh?'尚未配置 API':'API not configured')}</small></div></div>
+          <div className="settings-overview"><div className="settings-overview-mark"><HubIcon name="agent"/></div><div><strong>{zh?'AI 工作站':'AI workstation'}</strong><small>{engine==='harness'?'Harness · '+(zh?'Agent':'Agent'):(zh?'普通聊天':'Direct chat')} · v{APP_VERSION}</small><small>{hasKey?model:(zh?'尚未配置 API':'API not configured')}</small></div></div>
           <div className="settings-menu">{groups.map(g=><button key={g.id} type="button" className="settings-entry" onClick={()=>openSettings(g.id)}><span className="settings-entry-icon"><HubIcon name={g.icon}/></span><span className="settings-entry-text"><strong>{zh?g.zh:g.en}</strong><small>{zh?g.sub:g.enSub}</small></span><span aria-hidden="true" className="settings-chevron">›</span></button>)}</div>
         </>:<>
           <button className="settings-return" type="button" onClick={()=>openSettings('home')}>‹ {zh?'全部设置':'All settings'}</button>

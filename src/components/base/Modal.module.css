@@ -96,3 +96,11 @@
 }
 @keyframes softShadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheetEnter { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (max-width:767px) {
+  .overlay { align-items:flex-end; backdrop-filter:none; }
+  .content { width:100%; max-width:none; max-height:calc(100dvh - 12px); border-radius:18px 18px 0 0; padding:10px 16px 12px; background:var(--dsw-alias-bg-base); border:0; box-shadow:0 -4px 18px #0002; }
+  .header { min-height:44px; margin-bottom:8px; }
+  .close { min-width:44px; min-height:44px; margin-right:-4px; }
+  .footer { margin-top:12px; }
+}

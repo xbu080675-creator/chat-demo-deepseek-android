@@ -65,19 +65,12 @@ styles = root / 'app/src/main/res/values/styles.xml'
 doc = ET.parse(styles)
 for style in doc.getroot().findall('style'):
     if style.get('name') in ('AppTheme.NoActionBar','AppTheme.NoActionBarLaunch'):
-        for name, value in [('android:windowLightStatusBar','true'),('android:statusBarColor','#FFFFFF'),('android:navigationBarColor','#FFFFFF'),('android:windowLightNavigationBar','true')]:
+        for name, value in [('android:windowLightStatusBar','true'),('android:statusBarColor','#00000000'),('android:navigationBarColor','#00000000'),('android:windowLightNavigationBar','true')]:
             item = next((x for x in style.findall('item') if x.get('name') == name), None)
             if item is None: item = ET.SubElement(style, 'item', {'name':name})
             item.text = value
 doc.write(styles, encoding='utf-8', xml_declaration=True)
-# Android 15+ edge-to-edge opt-out for targetSdk 35.
-v35 = styles.parent.parent / 'values-v35'
-v35.mkdir(exist_ok=True)
-v35styles = ET.parse(styles)
-for style in v35styles.getroot().findall('style'):
-    if style.get('name') in ('AppTheme.NoActionBar','AppTheme.NoActionBarLaunch'):
-        ET.SubElement(style,'item',{'name':'android:windowOptOutEdgeToEdgeEnforcement'}).text='true'
-v35styles.write(v35 / 'styles.xml', encoding='utf-8', xml_declaration=True)
+# Android 15+ uses edge-to-edge; the native root applies safe insets once.
 draw = styles.parent.parent / 'drawable'
 draw.mkdir(exist_ok=True)
 (draw / 'chat_demo_icon.xml').write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
@@ -91,6 +84,11 @@ java.mkdir(parents=True, exist_ok=True)
 import android.os.Bundle;
 import android.content.res.Configuration;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.graphics.Insets;
+import android.view.View;
+import android.os.Build;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
@@ -105,7 +103,22 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ChatDemoAdbPlugin.class);
     registerPlugin(ChatDemoVaultPlugin.class);
     super.onCreate(savedInstanceState);
-    WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
+    WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+    // Keep the entire WebView (including portals) inside the usable region. The
+    // native root paints behind transparent system bars; apply union of bars,
+    // cutout and IME, not the sum. Do not also add a CSS system-bar inset.
+    View content = findViewById(android.R.id.content);
+    ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+      Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+      Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+      int left = Math.max(safe.left, ime.left), top = Math.max(safe.top, ime.top);
+      int right = Math.max(safe.right, ime.right), bottom = Math.max(safe.bottom, ime.bottom);
+      if (view.getPaddingLeft()!=left || view.getPaddingTop()!=top || view.getPaddingRight()!=right || view.getPaddingBottom()!=bottom) {
+        view.setPadding(left, top, right, bottom);
+      }
+      return WindowInsetsCompat.CONSUMED;
+    });
+    ViewCompat.requestApplyInsets(content);
     boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     ChatDemoBarsPlugin.apply(this, dark);
     getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -147,8 +160,15 @@ public class ChatDemoBarsPlugin extends Plugin {
   public static void apply(Activity activity, boolean dark) {
     Window window = activity.getWindow();
     int color = dark ? Color.rgb(25, 29, 37) : Color.rgb(248, 249, 252);
-    window.setStatusBarColor(color);
-    window.setNavigationBarColor(color);
+    window.getDecorView().setBackgroundColor(color);
+    android.view.View content = activity.findViewById(android.R.id.content);
+    if (content != null) content.setBackgroundColor(color);
+    window.setStatusBarColor(Color.TRANSPARENT);
+    window.setNavigationBarColor(Color.TRANSPARENT);
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+      window.setStatusBarContrastEnforced(false);
+      window.setNavigationBarContrastEnforced(false);
+    }
     WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
     controller.setAppearanceLightStatusBars(!dark);
     controller.setAppearanceLightNavigationBars(!dark);

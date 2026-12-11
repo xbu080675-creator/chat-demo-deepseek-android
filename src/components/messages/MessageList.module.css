@@ -65,3 +65,8 @@
   cursor: pointer;
   white-space: nowrap;
 }
+
+@media (max-width:767px) {
+  .column { width:100%; max-width:none; box-sizing:border-box; padding:0 12px 14px; }
+  .scroll { scrollbar-width:thin; }
+}

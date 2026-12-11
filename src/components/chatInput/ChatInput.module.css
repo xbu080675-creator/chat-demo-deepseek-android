@@ -391,3 +391,40 @@
 .workspaceOption>span{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.workspaceOption strong{color:var(--dsw-alias-label-primary);font-size:14px}.workspaceOption small{font-size:12px;line-height:1.45}.workspaceOption input{flex:none;width:18px;height:18px}.workspaceOption .workspaceName{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 
 .extensionPanel{display:flex;flex-direction:column;gap:8px}.extensionPanel details{border:1px solid var(--jelly-edge);padding:10px;border-radius:12px;min-width:0}.extensionPanel summary{font-weight:600;cursor:pointer;color:var(--dsw-alias-label-primary)}.extensionPanel details>*:not(summary){display:block;max-width:100%;margin-top:8px;box-sizing:border-box}.extensionPanel input:not([type=file]),.extensionPanel select{width:100%;padding:7px;min-width:0}.extensionRow{display:flex!important;align-items:center;gap:5px;min-width:0}.extensionRow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.extensionRow button{flex:none}
+
+/* Compact workstation composer. A mascot is an inline status indicator, not a
+   76px empty strip that permanently reduces the message viewport. */
+.wrapper { background:var(--dsw-alias-bg-base); border-color:var(--dsw-alias-border-l2); box-shadow:none; backdrop-filter:none; border-radius:18px; }
+.wrapper:has(>:global(.system-mascot-compact)){margin-top:0}
+:global(.agent-engine-bar) { gap:5px; padding:4px 8px 0; flex-wrap:nowrap; min-width:0; min-height:40px; }
+:global(.agent-engine-bar)>:global(.system-mascot-compact) { position:static; flex:none; margin:0; pointer-events:none; }
+:global(.agent-engine-bar)>:global(.system-mascot-compact)>:global(.system-mascot-canvas) { width:56px; height:56px; }
+:global(.agent-engine-bar)>span[role=status] { flex:1 1 24px; min-width:0; }
+:global(.agent-engine-pill) { min-height:40px; padding:4px 8px; border:0; border-radius:10px; box-shadow:none; background:transparent; font-size:12px; }
+:global(.agent-engine-pill[aria-pressed=true]) { background:var(--jelly-selected); }
+:global(.agent-engine-bar)>small[role=status] { font-size:10px; line-height:13px; flex:1 1 30px; min-width:0; }
+.taskHistoryTrigger { width:40px; height:40px; flex-basis:40px; border:0; box-shadow:none; background:transparent; border-radius:10px; margin:0; }
+:global(.agent-tool-card) { margin:4px 8px; padding:8px 10px; border-radius:10px; background:var(--dsw-alias-bg-base); }
+:global(.agent-tool-card) button { min-height:44px; }
+@media (max-width:767px) {
+  .wrapper { --input-padding-top:8px; --line-height:23px; border-radius:16px; }
+  .textarea,.mirror { padding-inline:12px; min-height:calc(var(--line-height) + var(--input-padding-top)); }
+  .mirror { max-height:min(160px,32dvh); }
+  .functionRow { padding:4px 8px 6px; margin-top:0; border-radius:0 0 15px 15px; }
+  .toggle { min-height:44px; padding:0 8px; border:0; box-shadow:none; background:transparent; border-radius:10px; }
+  .toggle.selected { background:var(--jelly-selected); }
+  .sendButton { width:44px; height:44px; box-shadow:none; }
+  .right>button:not(.sendButton) { min-width:44px; min-height:44px; }
+  .workspacePanel,.taskHistoryMain { max-height:none; }
+  .workspaceOption,.extensionPanel details { border-radius:10px; background:transparent; border:0; border-bottom:1px solid var(--dsw-alias-border-l2); padding:10px 2px; }
+  .workspaceOption input[type=checkbox] { width:22px; height:22px; }
+}
+@media (max-width:350px) {
+  :global(.agent-engine-bar)>:global(.system-mascot-compact)>:global(.system-mascot-canvas) { width:44px; height:44px; }
+  :global(.agent-engine-bar) { gap:2px; padding-inline:5px; }
+  :global(.agent-engine-bar)>span[role=status] { display:none; }
+}
+@media (max-height:440px) {
+  :global(.agent-engine-bar)>:global(.system-mascot-compact)>:global(.system-mascot-canvas) { width:40px; height:40px; }
+  :global(.agent-tool-card) { max-height:36dvh; overflow:auto; }
+}

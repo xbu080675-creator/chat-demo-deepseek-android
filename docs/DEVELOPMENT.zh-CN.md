@@ -387,3 +387,7 @@ APP_VERSION 位于 src/services/updates.ts；configure.py 计算 versionCode（m
 - [Linux SDK smoke 48735607494](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607494) 已通过，日志明确输出 `actual SDK read tool -> real file -> second model round PASS`；固定 SDK 与 mock provider 执行真实文件读取及结果回注。该 fixture 不经过 Android Java gate，不代表用户实际网关兼容、设备审批或任意工具已验证。
 - [Android 48735607515](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607515)：固定 guest 校验、前端 type/test/build、透明精灵图转换、APK 原生构建、固定签名及上传均通过（后续核查 CI）。 [ARM64 candidate 48735607729](https://github.com/xbu080675-creator/chat-demo-deepseek-android/actions/runs/48735607729) 仍为诊断构建，不替换固定 guest。
 - 真机：原签名覆盖安装 -> Harness 模式、OpenAI 兼容 SSE 档案、关闭思考/搜索 -> 输入区点击只读工具并确认 -> 发送「请调用 read 工具读取 chatdemo-runtime-info.txt，告诉我 Node 版本和架构」 -> 批准一次/拒绝/超时分别试验。仅允许临时信息文件；不支持任意路径。核对真实结果、取消、普通文本回归、鲸鱼娘大小与透明度；该实验暂不汇总工具两轮账单且正文逐轮缓冲，不宣称真 SSE 逐字。审批结果会将实际运行时信息发送给所选 API，最多两次模型请求可能计费。
+
+## 17. v0.0.39 增量真机候选 A1：全面屏与输入区
+- 用户最新要求开始增量应用测试，每个可独立验收的批次提供实际签名 APK，不再等整个工作站完成。A1 先调整原生 edge-to-edge：取消 API35 opt-out，透明系统栏、原生 content 对 systemBars/displayCutout/IME 取并集安全边距，统一覆盖 WebView 及 portal；需真机验证键盘、横竖屏、挖孔、手势/三键导航及深浅主题。未改 runtime pin、签名、应用 ID、SDK 权限、API 或历史。
+- 手机聊天列宽扩大、底部输入区缩减空白、常驻发送按钮、Agent 状态与工作区开关压缩、吉祥物改为状态行内 56px（狭小屏 44px），无固定76px空白。顶部栏、底部弹层、侧栏和设置分组趋向平面原生设计。保留主题与局部动效，手机输入区停用光学 WebGL。真实工具、任务记录、原有设置仍可访问。未实现持久 guest 工作区、工具自主注册、计划模式、团队/终端等后续能力。CI 待验，设备布局不能由构建成功推定。
