@@ -73,6 +73,10 @@ export function HarnessExtensionsPanel({zh,query,value,onChange}:{zh:boolean;que
       <button type="button" onClick={()=>{try{onChange({...value,...mcpConfig(url,tools),mcpBearer:bearer?validateMcpBearer(bearer):undefined});setError('')}catch{setError(zh?'MCP 地址或工具名称无效':'Invalid MCP URL or tool names')}}}>{zh?'本轮连接':'Connect this turn'}</button>
       {value.mcpUrl?<div className={styles.extensionRow}><span>{value.mcpUrl}</span><button type="button" onClick={()=>onChange({...value,mcpUrl:undefined,mcpTools:undefined,mcpBearer:undefined})}>{zh?'取消连接':'Deselect'}</button></div>:null}
     </details>
+    <details><summary>{zh?'本地 MCP · stdio':'Local MCP · stdio'}</summary>
+      <label><input type="checkbox" checked={value.localMcp===true} onChange={e=>onChange({...value,localMcp:e.currentTarget.checked||undefined})}/>{zh?'启用内置数据工具':'Enable built-in data tools'}</label>
+      <small>{zh?'使用真实 MCP stdio 连接内置 Node 服务，提供文本统计、JSON 格式化、数字统计，逐次审批。只处理传入数据，不访问文件、不联网、不执行任意脚本。暂不支持导入或安装第三方 stdio 服务。':'Real MCP stdio transport to a bundled Node service: text metrics, JSON formatting and number statistics. Every call requires approval; arguments only, no file, network or arbitrary code access. Third-party stdio imports/installations are not supported yet.'}</small>
+    </details>
     <details><summary>{zh?'联网研究 · 多轮搜索':'Web research · Iterative search'}</summary>
       <small>{zh?'使用独立的 DeepSeek 官方 API Key，仅发送每次明确批准的搜索词。最多3轮查询，每轮最多2次服务端搜索。额外模型费用由该 Key 承担，不计入聊天 Token。密钥不保存；请勿输入第三方中转密钥。':'Use a separate official DeepSeek API key. Only individually approved search queries are sent. Up to 3 queries with 2 server searches each. Additional provider charges are separate from chat token totals. The key is not saved; do not enter a third-party gateway key.'}</small>
       <input type="password" autoComplete="off" aria-label="DeepSeek search API key" placeholder={zh?'官方 DeepSeek API Key':'Official DeepSeek API key'} value={researchKey} onChange={e=>{setResearchKey(e.currentTarget.value);onChange({...value,researchKey:undefined})}}/>

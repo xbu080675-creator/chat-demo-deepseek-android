@@ -21,6 +21,7 @@ const calls = []
 const receivedPrompts = []
 let readFixture=false,readFixtureCalls=0,extensionFixture=false,extensionFixtureCalls=0,mcpFixture=false,mcpFixtureCalls=0,mcpRemoteCalls=0;
 let researchFixture=false,researchRounds=0,researchRequests=0
+let localMcpFixture=false,localMcpRounds=0
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'A'.repeat(43)
@@ -75,6 +76,22 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{'content-type':'text/event-stream'})
     const data = value => res.write('data: '+JSON.stringify(value)+'\n\n')
     const event = value => res.write('event: '+value.type+'\ndata: '+JSON.stringify(value)+'\n\n')
+    if(localMcpFixture&&openai){
+      const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_local_mcp',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
+      localMcpRounds++
+      if(localMcpRounds===1){
+        assert.ok(body.tools.some(t=>t.function?.name==='mcp__localdata__number_stats'),'actual stdio schema registered')
+        data(chunk({role:'assistant',tool_calls:[{index:0,id:'local_stats',type:'function',function:{name:'mcp__localdata__number_stats',arguments:JSON.stringify({values:[1,3,8]})}}]}));data(chunk({},'tool_calls'))
+      }else{
+        assert.equal(localMcpRounds,2)
+        const result=body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='local_stats')
+        assert.ok(result)
+        const output=JSON.stringify(result.content)
+        assert.match(output,/median\\?"\s*:\s*3/);assert.match(output,/mean\\?"\s*:\s*4/);assert.match(output,/max\\?"\s*:\s*8/)
+        data(chunk({role:'assistant',content:marker}));data(chunk({},'stop'))
+      }
+      res.write('data: [DONE]\n\n');res.end();return
+    }
     if(researchFixture&&openai){
       const chunk=(delta,finish_reason=null)=>({id:'chatcmpl_research',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})
       researchRounds++
@@ -304,7 +321,16 @@ try {
     })
     assert.equal(researchRounds,3);assert.equal(researchRequests,2);assert.match(researchOutput,/CHATDEMO_REAL_API_PASS/)
     console.log('actual SDK two web_search queries -> structured sources -> final response PASS')
-    researchFixture=false
+    researchFixture=false;localMcpFixture=true
+    const localOutput=await new Promise((ok,fail)=>{
+      const child=spawn(process.execPath,[fileURLToPath(new URL('./real-probe.mjs',import.meta.url)),install],{stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:root,TMPDIR:root}})
+      let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),120000)
+      child.stdout.on('data',chunk=>{if(output.length<1048576)output+=chunk.toString('utf8')});child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timer);code===0?ok(output):fail(Error('SDK stdio fixture failed: '+code+' '+output.slice(-500)))})
+      child.stdin.end(JSON.stringify({port,token:key,model,protocol:'openai-completions',readTool:true,extensions:{localMcp:true},prompt:JSON.stringify({system:'Fixture',messages:[{role:'user',content:'Calculate the statistics of 1, 3, 8 using local MCP.'}]})}))
+    })
+    assert.equal(localMcpRounds,2);assert.match(localOutput,/CHATDEMO_REAL_API_PASS/)
+    console.log('actual SDK stdio MCP subprocess -> tools/list -> number_stats -> final response PASS')
+    localMcpFixture=false
     for (const transcript of receivedPrompts.slice(4,6)) {
       assert.ok(transcript.includes('中文上下文'))
       assert.ok(transcript.includes('fixture answer'))

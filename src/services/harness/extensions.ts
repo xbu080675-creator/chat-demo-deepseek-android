@@ -1,6 +1,6 @@
 /** User-selected extension capabilities are snapshotted per turn, never granted by a model. */
 export type WorkspaceDocument={alias:string;title:string;text:string}
-export type HarnessExtensions={outputSeed?:string;webUrls?:string[];maxCalls?:4|8;documents?:WorkspaceDocument[];skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[];mcpBearer?:string;researchKey?:string}
+export type HarnessExtensions={outputSeed?:string;webUrls?:string[];maxCalls?:4|8;documents?:WorkspaceDocument[];skillName?:string;skillText?:string;knowledgeText?:string;deviceText?:string;shellCommand?:string;mcpUrl?:string;mcpTools?:string[];mcpBearer?:string;researchKey?:string;localMcp?:boolean}
 export type LibraryEntry={id:string;name:string;text:string;kind:'knowledge'|'skill'|'document';skillName?:string}
 export const shellCommands=['pwd','node --version','python3 --version',`python3 -c 'print("Hello, World!")'`,`node -e 'console.log("Hello, World!")'`] as const
 const KEY='chatdemo.harness.library.v1'
