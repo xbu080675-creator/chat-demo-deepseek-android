@@ -808,20 +808,19 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     }
   }
 
-  private void runNativeRelayFixture(Path root)throws Exception{
-    HarnessOfflineRelayFixture fixture=new HarnessOfflineRelayFixture();
-    StringBuilder output=new StringBuilder();String[] finalAnswer={""};boolean[] pass={false};
+  private void runNativeRelayFixture(Path root,String scenario)throws Exception{
+    HarnessOfflineRelayFixture fixture=new HarnessOfflineRelayFixture(scenario);
+    StringBuilder output=new StringBuilder();String[] finalAnswer={""},artifact={null};boolean[] pass={false};
     try(HarnessProviderProbe probe=new HarnessProviderProbe(fixture.profile(),2048,output::append,false,false,null,true,fixture.client())){
+      if(fixture.write())probe.enableWrite();probe.enableExtensions(fixture.extensions());
       relay=probe;
       Thread server=new Thread(probe::serve,"harness-offline-native-relay");server.setDaemon(true);server.start();
       Thread approval=new Thread(()->{
         while(!cancelled&&!probe.succeeded()&&!Thread.currentThread().isInterrupted()){
           String[] state=probe.toolSnapshot();
           // This is an explicitly initiated fixed offline test. No real task or user scope
-          // is granted; only the fixture's exact, synthetic runtime-info read is approved.
-          if("awaiting-approval".equals(state[0])&&"read".equals(state[3])&&"chatdemo-runtime-info.txt".equals(state[2])){
-            probe.decideRead(state[1],state[2],true);return;
-          }
+          // is granted; only exact synthetic paths/actions in the selected fixture are approved.
+          if("awaiting-approval".equals(state[0]))probe.decideRead(state[1],state[2],fixture.approves(state[3],state[2]));
           try{Thread.sleep(25);}catch(InterruptedException e){return;}
         }
       },"harness-offline-approval");approval.setDaemon(true);approval.start();
@@ -829,20 +828,21 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       try{
         ensureActive();
         child=guestProcess(root,"/opt/chatdemo/android-check/real-probe.mjs").start();process=child;if(cancelled)child.destroyForcibly();
-        JSONObject config=probe.config().put("readTool",true).put("prompt",new JSONObject().put("system","Offline fixture").put("messages",new org.json.JSONArray().put(new JSONObject().put("role","user").put("content","Read chatdemo-runtime-info.txt."))).toString());
+        JSONObject config=probe.config().put("readTool",true).put("writeTool",fixture.write()).put("extensions",fixture.extensions()).put("prompt",new JSONObject().put("system","Offline fixture").put("messages",new org.json.JSONArray().put(new JSONObject().put("role","user").put("content","Read chatdemo-runtime-info.txt."))).toString());
         try(OutputStream out=child.getOutputStream()){out.write(config.toString().getBytes(StandardCharsets.UTF_8));}
         final Process runningChild=child;
         Thread reader=new Thread(()->{
           try(BufferedReader in=new BufferedReader(new InputStreamReader(runningChild.getInputStream(),StandardCharsets.UTF_8))){
             String line;while((line=in.readLine())!=null){
               if(line.equals("CHATDEMO_REAL_API_PASS"))pass[0]=true;
+              else if(line.startsWith("CHATDEMO_OUTPUT_FILE ")&&line.length()<1024)artifact[0]=new String(android.util.Base64.decode(line.substring("CHATDEMO_OUTPUT_FILE ".length()),android.util.Base64.DEFAULT),StandardCharsets.UTF_8);
               else if(line.startsWith("CHATDEMO_CHAT_RESULT ")&&line.length()<1024)finalAnswer[0]=new String(android.util.Base64.decode(line.substring("CHATDEMO_CHAT_RESULT ".length()),android.util.Base64.DEFAULT),StandardCharsets.UTF_8);
             }
           }catch(Exception ignored){}
         },"harness-offline-relay-output");reader.setDaemon(true);reader.start();
         if(!child.waitFor(120,TimeUnit.SECONDS)){child.destroyForcibly();throw new IOException("NATIVE_RELAY_FIXTURE_TIMEOUT");}
         reader.join(5000);server.join(5000);ensureActive();
-        if(reader.isAlive()||server.isAlive()||child.exitValue()!=0||!pass[0]||!probe.succeeded()||fixture.rounds()!=2||!HarnessOfflineRelayFixture.ANSWER.equals(output.toString())||!HarnessOfflineRelayFixture.ANSWER.equals(finalAnswer[0])){
+        if(reader.isAlive()||server.isAlive()||child.exitValue()!=0||!pass[0]||!probe.succeeded()||fixture.rounds()!=fixture.expectedRounds()||fixture.write()&&(!HarnessOfflineRelayFixture.EDITED.equals(artifact[0])||!HarnessOfflineRelayFixture.EDITED.equals(probe.approvedWrite()))||!HarnessOfflineRelayFixture.ANSWER.equals(output.toString())||!HarnessOfflineRelayFixture.ANSWER.equals(finalAnswer[0])){
           String code=probe.diagnosticCode();
           throw new IOException(code.isEmpty()?"NATIVE_RELAY_FIXTURE_FAILED":code);
         }
@@ -888,8 +888,10 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       reader.join(5000);ensureActive();
       if(!testedShell[0].isEmpty()&&!testedDiagnostic[0].isEmpty()){shellCheck=testedShell[0];shellDiagnostic=testedDiagnostic[0];saveReceipt(root,id);}
       if(reader.isAlive()||child.exitValue()!=0||acceptancePassed.size()!=expected.size()||testedShell[0].isEmpty()||testedDiagnostic[0].isEmpty())throw new IOException("ACCEPTANCE_INCOMPLETE");
-      runNativeRelayFixture(root);
-      List<String> complete=new ArrayList<>(acceptancePassed);complete.add("native-relay");acceptancePassed=Collections.unmodifiableList(complete);
+      for(String scenario:Arrays.asList("read","seed","documents")){
+        runNativeRelayFixture(root,scenario);
+        List<String> complete=new ArrayList<>(acceptancePassed);complete.add("read".equals(scenario)?"native-relay":"seed".equals(scenario)?"native-seed-edit":"native-documents");acceptancePassed=Collections.unmodifiableList(complete);
+      }
       acceptanceStatus="passed";
     }catch(Exception e){
       // A failed optional regression does not erase a valid base installation.
