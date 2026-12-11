@@ -31,19 +31,54 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - name: Read immutable runtime selection
+        id: pin
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          p=json.load(open('android-wrapper/harness/runtime-pin.json'))
+          assert p['schema']==1 and re.fullmatch('[a-f0-9]{64}',p['manifest'])
+          assert type(p['runId']) is int and type(p['artifactId']) is int
+          assert p['artifactName']=='full-arm64-guest'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              for k in ('manifest','runId','artifactId'):
+                  print(f'{k}={p[k]}',file=out)
+          PY
+      - name: Restore exact previously tested guest
+        id: guest-cache
+        uses: actions/cache@v4
         with:
-          node-version: 24.22.3
-      - name: Build full pinned upstream distribution and run Linux SDK tests
-        run: bash android-wrapper/harness/build-arm64-candidate.sh "$RUNNER_TEMP/harness-candidate"
-      - name: Build Android asset and test archive audit fixtures
+          path: ${{ runner.temp }}/harness-bundle
+          key: harness-guest-v1-${{ steps.pin.outputs.manifest }}
+      - name: Retrieve pinned guest artifact on cache miss
+        if: steps.guest-cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.pin.outputs.artifactId }}
+          path: ${{ runner.temp }}/harness-bundle
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.pin.outputs.runId }}
+      - name: Verify frozen guest identity and archive fixtures
+        shell: bash
         run: |
           python3 android-wrapper/harness/audit-runtime-archive.py --self-test
           python3 android-wrapper/harness/test-pack-android-runtime.py
-          mkdir -p "$RUNNER_TEMP/harness-bundle"
-          python3 android-wrapper/harness/pack-android-runtime.py "$RUNNER_TEMP/harness-candidate/arm64-linux-rootfs.tar.gz" "$RUNNER_TEMP/harness-bundle/rootfs.zip"
-          cp "$RUNNER_TEMP/harness-candidate/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS} "$RUNNER_TEMP/harness-bundle/"
-          (cd "$RUNNER_TEMP/harness-bundle" && sha256sum rootfs.zip > ROOTFS-SHA256SUMS)
+          (cd "$RUNNER_TEMP/harness-bundle" && sha256sum -c ROOTFS-SHA256SUMS)
+          python3 - "$RUNNER_TEMP/harness-bundle/rootfs.zip" <<'PY'
+          import hashlib,json,sys,zipfile
+          p=json.load(open('android-wrapper/harness/runtime-pin.json'))
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.namelist()[0]=='__manifest.tsv'
+              with z.open('__manifest.tsv') as m:
+                  data=m.read(64*1024*1024+1)
+              assert len(data)<=64*1024*1024
+              header, body=data.split(b'\n',1)
+              assert header.split(b'\t')[1].decode()==p['manifest']
+              assert hashlib.sha256(body).hexdigest()==p['manifest']
+          print('Reusing pinned, device-tested guest manifest',p['manifest'])
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: full-arm64-guest
@@ -179,12 +214,15 @@ jobs:
           mkdir -p "$app/src/main/assets/harness" "$app/src/main/jniLibs/arm64-v8a" "$GITHUB_WORKSPACE/runtime-source"
           (cd "$RUNNER_TEMP/harness-bundle" && sha256sum -c ROOTFS-SHA256SUMS)
           cp "$RUNNER_TEMP/harness-bundle/rootfs.zip" "$app/src/main/assets/harness/"
+          mkdir -p "$app/src/main/assets/harness/bridge"
+          cp android-wrapper/harness/{smoke.mjs,real-probe.mjs,upstream.json} "$app/src/main/assets/harness/bridge/"
+          cp android-wrapper/harness/runtime-pin.json "$app/src/main/assets/harness/"
           cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot.so" "$app/src/main/jniLibs/arm64-v8a/libproot.so"
           cp "$RUNNER_TEMP/proot/android-arm64-v8a-libproot-loader.so" "$app/src/main/jniLibs/arm64-v8a/libproot-loader.so"
           cp "$RUNNER_TEMP/proot/"*-source-*.tar.gz "$GITHUB_WORKSPACE/runtime-source/"
           cp -r android-wrapper/harness/vendor/proot-build "$GITHUB_WORKSPACE/runtime-source/"
           cp "$RUNNER_TEMP/harness-bundle/"{base-image.txt,package-lock.json,node.sha256,native-dependencies.txt,SHA256SUMS,ROOTFS-SHA256SUMS} "$GITHUB_WORKSPACE/runtime-source/"
-          cp android-wrapper/harness/RUNTIME.md "$GITHUB_WORKSPACE/runtime-source/"
+          cp android-wrapper/harness/{RUNTIME.md,runtime-pin.json} "$GITHUB_WORKSPACE/runtime-source/"
           cp android-wrapper/harness/vendor/proot-build/LICENSE "$app/src/main/assets/harness/PROOT-BUILD-LICENSE.txt"
           cat >> "$app/build.gradle" <<'GRADLE'
 
