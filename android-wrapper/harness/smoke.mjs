@@ -2,6 +2,7 @@
 // provider. No user profile, user key, model-generated command or external API.
 // This validates Linux host integration, NOT Android execution.
 import assert from 'node:assert/strict'
+import { runRestrictedText } from './run-user-text.mjs'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -17,6 +18,7 @@ for (const name of lock.packages) {
 const { DeepSeekHarness } = await import(pathToFileURL(join(install,'node_modules/@deepseek-ai/dsh-sdk-client/lib/index.js')).href)
 const root = await mkdtemp(join(tmpdir(),'chatdemo-dsh-smoke-'))
 const calls = []
+let restricted = false
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'chatdemo-local-fixture-only'
@@ -37,6 +39,12 @@ const server = createServer(async (req,res) => {
         !(anthropic ? req.headers['x-api-key'] === key : req.headers.authorization === 'Bearer '+key)) {
       console.error('fixture rejected', { method: req.method, pathname, modelMatches: body.model === model, apiKeyMatches: req.headers['x-api-key'] === key, bearerMatches: req.headers.authorization === 'Bearer '+key })
       res.writeHead(400,{'content-type':'application/json'}).end('{"error":{"message":"unexpected fixture request"}}')
+      return
+    }
+    if (restricted && ((body.tools !== undefined && (!Array.isArray(body.tools) || body.tools.length)) ||
+        body.functions !== undefined || body.messages?.some(m=>m.role==='tool' || m.tool_calls))) {
+      console.error('restricted SDK unexpectedly advertised tools')
+      res.writeHead(400,{'content-type':'application/json'}).end('{"error":{"message":"tools not allowed"}}')
       return
     }
     calls.push(anthropic?'anthropic':'openai')
@@ -95,6 +103,15 @@ try {
     } finally { await harness.close() }
   }
   assert.deepEqual(calls,['openai','anthropic'])
+  if (process.argv.includes('--restricted')) {
+    restricted=true
+    for (const [name,protocol] of [['openai','openai-completions'],['anthropic','anthropic-messages']]) {
+      const answer=await runRestrictedText({base:'http://127.0.0.1:'+port+'/'+name+(name==='openai'?'/v1':''),token:key,protocol,model,prompt:'Return the fixed smoke-test marker.'},install)
+      assert.equal(answer,marker)
+      console.log(protocol+': restricted native-relay SDK composition / no tools PASS')
+    }
+    assert.deepEqual(calls,['openai','anthropic','openai','anthropic'])
+  }
 } finally {
   await new Promise(ok=>{server.close(ok);server.closeAllConnections()})
   await rm(root,{recursive:true,force:true})
