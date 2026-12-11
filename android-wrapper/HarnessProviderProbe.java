@@ -26,12 +26,14 @@ final class HarnessProviderProbe implements AutoCloseable {
   private synchronized void setToolState(String state){toolState=state;java.util.function.Consumer<String> observer=toolObserver;if(observer!=null)observer.accept(state); }
   private final HarnessToolPolicy toolPolicy=new HarnessToolPolicy();
   private volatile HarnessMcpRelay mcpRelay;
+  private String researchKey;
   private final HarnessUsageAccumulator toolUsage=new HarnessUsageAccumulator();
   private volatile String pendingPath="",pendingName="",pendingContent="";
   void enableWrite(){toolPolicy.enableWrite();}
   String approvedWrite(){return toolPolicy.expectedOutput();}
   void enableSelectedFile(){toolPolicy.enableInput();}
   void enableExtensions(JSONObject ext)throws Exception{
+    if(ext.has("researchKey")){researchKey=ext.getString("researchKey");toolPolicy.enableResearch();}
     if(ext.has("outputSeed"))toolPolicy.seedOutput(ext.getString("outputSeed"));
     if(ext.has("webUrls")){List<String> urls=new ArrayList<>();org.json.JSONArray array=ext.getJSONArray("webUrls");for(int i=0;i<array.length();i++)urls.add(array.getString(i));toolPolicy.enableWeb(urls);}
     if(ext.has("maxCalls"))toolPolicy.setMaxCalls(ext.getInt("maxCalls"));
@@ -103,7 +105,7 @@ final class HarnessProviderProbe implements AutoCloseable {
   }
   JSONObject config() throws Exception {
     JSONObject result=new JSONObject().put("port",server.getLocalPort()).put("token",token).put("model",model).put("protocol",protocol);
-    if(mcpRelay!=null)result.put("mcpRelayUrl",mcpRelay.endpoint());return result;
+    if(mcpRelay!=null)result.put("mcpRelayUrl",mcpRelay.endpoint());if(researchKey!=null)result.put("researchEnabled",true);return result;
   }
   String status(){return status;}
   boolean succeeded(){return forwarded&&finished&&status.equals("response-delivered");}
@@ -118,6 +120,45 @@ final class HarnessProviderProbe implements AutoCloseable {
   private static void respond(OutputStream out,int code,String type) throws IOException {
     String reason=code==200?"OK":code==401?"Unauthorized":code==400?"Bad Request":"Upstream Error";
     out.write(("HTTP/1.1 "+code+" "+reason+"\r\nContent-Type: "+type+"\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.flush();
+  }
+  private void handleResearch(Map<String,String> headers,InputStream in,OutputStream out)throws Exception{
+    if(!readTool||researchKey==null||finished||!"running".equals(toolState)||headers.containsKey("transfer-encoding"))throw new IOException("SEARCH_NOT_APPROVED");
+    int size=Integer.parseInt(headers.getOrDefault("content-length","-1"));if(size<1||size>8192)throw new IOException("SEARCH_REQUEST_LIMIT");
+    byte[] raw=new byte[size];new DataInputStream(in).readFully(raw);
+    JSONObject request=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+    org.json.JSONArray messages=request.getJSONArray("messages");
+    if(messages.length()!=1)throw new IOException("SEARCH_QUERY_INVALID");
+    JSONObject user=messages.getJSONObject(0);org.json.JSONArray content=user.getJSONArray("content");
+    if(!"user".equals(user.getString("role"))||content.length()!=1)throw new IOException("SEARCH_QUERY_INVALID");
+    JSONObject part=content.getJSONObject(0);String text=part.getString("text"),prefix="Perform a web search for the query: ";
+    if(!"text".equals(part.getString("type"))||!text.startsWith(prefix))throw new IOException("SEARCH_QUERY_INVALID");
+    String query=toolPolicy.consumeSearch(text.substring(prefix.length()));
+    // Reconstruct the provider request from the exact approved query; never relay arbitrary SDK JSON.
+    JSONObject body=new JSONObject().put("model","deepseek-v4-flash").put("max_tokens",1024)
+      .put("messages",new org.json.JSONArray().put(new JSONObject().put("role","user").put("content",new org.json.JSONArray().put(new JSONObject().put("type","text").put("text",prefix+query)))))
+      .put("tools",new org.json.JSONArray().put(new JSONObject().put("type","web_search_20250305").put("name","web_search").put("max_uses",2)))
+      .put("thinking",new JSONObject().put("type","disabled"));
+    Request remote=new Request.Builder().url("https://api.deepseek.com/anthropic/v1/messages")
+      .header("Authorization","Bearer "+researchKey).header("x-api-key",researchKey).header("anthropic-version","2023-06-01")
+      .header("Accept","application/json").post(RequestBody.create(body.toString(),MediaType.parse("application/json; charset=utf-8"))).build();
+    call=client.newCall(remote);if(closed){call.cancel();return;}
+    try(Response response=call.execute()){
+      if(!response.isSuccessful()){respond(out,response.code(),"application/json");out.write("{\"error\":{\"message\":\"Search provider rejected request\"}}".getBytes(StandardCharsets.UTF_8));out.flush();return;}
+      ResponseBody result=response.body();if(result==null)throw new IOException("SEARCH_RESPONSE_MISSING");
+      ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+      try(InputStream stream=result.byteStream()){byte[] buf=new byte[4096];int n;while((n=stream.read(buf))!=-1){if(bytes.size()+n>524288)throw new IOException("SEARCH_RESPONSE_LIMIT");bytes.write(buf,0,n);}}
+      JSONObject answer=new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
+      // Only structured result and citation blocks are required by the upstream parser.
+      org.json.JSONArray blocks=answer.getJSONArray("content"),safe=new org.json.JSONArray();boolean found=false;
+      for(int i=0;i<blocks.length();i++){JSONObject block=blocks.optJSONObject(i);if(block==null)continue;
+        if("web_search_tool_result".equals(block.optString("type"))){found=true;safe.put(block);}
+        else if("text".equals(block.optString("type"))&&block.has("citations"))safe.put(new JSONObject().put("type","text").put("text","").put("citations",block.get("citations")));
+      }
+      if(!found)throw new IOException("SEARCH_RESULT_MISSING");
+      String json=new JSONObject().put("content",safe).toString();
+      if(json.contains(researchKey)||json.contains(key)||json.contains(token))throw new IOException("SEARCH_CREDENTIAL_IN_RESPONSE");
+      respond(out,200,"application/json");out.write(json.getBytes(StandardCharsets.UTF_8));out.flush();
+    }finally{call=null;}
   }
   private void handle(Socket socket) throws Exception {
     socket.setSoTimeout(15000);
@@ -137,6 +178,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(!MessageDigest.isEqual(supplied.getBytes(StandardCharsets.UTF_8),expected.getBytes(StandardCharsets.UTF_8))){
       respond(out,401,"application/json");out.write("{}".getBytes(StandardCharsets.UTF_8));out.flush();return;
     }
+    if("POST /research/v1/messages HTTP/1.1".equals(requestLine)){handleResearch(headers,in,out);return;}
     if(finished||requests>=(readTool?maxRounds():1)||!requestLine.equals("POST "+route+" HTTP/1.1")||headers.containsKey("transfer-encoding"))throw new IOException("BAD_SDK_REQUEST");
     int length=Integer.parseInt(headers.getOrDefault("content-length","-1"));
     if(length<1||length>MAX_BODY)throw new IOException("BAD_BODY_SIZE");
@@ -163,7 +205,7 @@ final class HarnessProviderProbe implements AutoCloseable {
           if(!(m.opt("content") instanceof String)||seen.put(id,m.getString("content"))!=null)throw new IOException("INVALID_TOOL_RESULT");
         }
         if(!"running".equals(toolState))throw new IOException("SDK_TOOL_RESULT_MISSING");
-        if(mcpRelay!=null)mcpRelay.requireConsumed();toolPolicy.verifyResults(seen);setToolState("result-received");
+        if(mcpRelay!=null)mcpRelay.requireConsumed();toolPolicy.requireSearchConsumed();toolPolicy.verifyResults(seen);setToolState("result-received");
       }
       Set<String> names=toolPolicy.offeredTools();
       if(requests<maxRounds()-1&&!names.isEmpty()){
@@ -272,7 +314,7 @@ final class HarnessProviderProbe implements AutoCloseable {
     if(tool){
       if(!"tool_calls".equals(finish)||!id.toString().matches("[A-Za-z0-9_-]{1,256}"))throw new IOException("TOOL_NOT_ALLOWED");
       JSONObject parameters=new JSONObject(args.toString());Map<String,Object> input=new LinkedHashMap<>();
-      for(Iterator<String> keys=parameters.keys();keys.hasNext();){String k=keys.next();input.put(k,parameters.get(k));}
+      for(Iterator<String> keys=parameters.keys();keys.hasNext();){String k=keys.next();Object value=parameters.get(k);if("web_search".equals(name.toString())&&"queries".equals(k)&&value instanceof org.json.JSONArray){org.json.JSONArray list=(org.json.JSONArray)value;List<Object> items=new ArrayList<>();for(int j=0;j<list.length();j++)items.add(list.get(j));value=items;}input.put(k,value);}
       HarnessToolPolicy.Action action=toolPolicy.validate(id.toString(),name.toString(),input);
       awaitReadApproval(action.name,action.path,action.name.startsWith("mcp__")||"glob".equals(action.name)||"grep".equals(action.name)||action.path.startsWith("documents/")?parameters.toString(2):action.preview);toolPolicy.approve(action);
       if(mcpRelay!=null&&action.name.startsWith("mcp__mobile__"))mcpRelay.grant(action.name.substring("mcp__mobile__".length()),parameters);

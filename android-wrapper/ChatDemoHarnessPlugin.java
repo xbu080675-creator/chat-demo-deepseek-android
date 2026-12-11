@@ -135,7 +135,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
   private static org.json.JSONObject validateExtensions(org.json.JSONObject input,boolean readTool)throws Exception{
     if(input==null)return new org.json.JSONObject();
     if(!readTool&&input.length()>0)throw new IOException("EXTENSION_DISABLED");
-    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools","maxCalls","documents","outputSeed","webUrls","mcpBearer"));
+    Set<String> allowed=new HashSet<>(Arrays.asList("knowledgeText","deviceText","skillName","skillText","shellCommand","mcpUrl","mcpTools","maxCalls","documents","outputSeed","webUrls","mcpBearer","researchKey"));
     for(Iterator<String> keys=input.keys();keys.hasNext();)if(!allowed.contains(keys.next()))throw new IOException("EXTENSION_CONFIG_INVALID");
     if(input.has("maxCalls")){Object budget=input.get("maxCalls");if(!(budget instanceof Number)||(((Number)budget).doubleValue()!=4&&((Number)budget).doubleValue()!=8))throw new IOException("TOOL_BUDGET_INVALID");}
     if(input.has("outputSeed")){
@@ -164,6 +164,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
     if(input.has("skillName")!=input.has("skillText"))throw new IOException("SKILL_INVALID");
     if(input.has("skillName")&&(!(input.get("skillName") instanceof String)||!input.getString("skillName").matches("[a-z][a-z0-9-]{0,47}")))throw new IOException("SKILL_INVALID");
     if(input.has("shellCommand")){if(!(input.get("shellCommand") instanceof String))throw new IOException("SHELL_COMMAND_NOT_ALLOWED");HarnessToolPolicy.validateShell(input.getString("shellCommand"));}
+    if(input.has("researchKey")){if(input.has("shellCommand")||!(input.get("researchKey") instanceof String))throw new IOException("SEARCH_KEY_INVALID");HarnessMcpRelay.validateBearer(input.getString("researchKey"));}
     if(input.has("mcpBearer")){if(!input.has("mcpUrl")||input.has("shellCommand")||!(input.get("mcpBearer") instanceof String))throw new IOException("MCP_BEARER_INVALID");HarnessMcpRelay.validateBearer(input.getString("mcpBearer"));}
     if(input.has("mcpUrl")!=input.has("mcpTools"))throw new IOException("MCP_CONFIG_INVALID");
     if(input.has("mcpUrl")){
@@ -337,7 +338,7 @@ public final class ChatDemoHarnessPlugin extends Plugin {
       org.json.JSONObject config=probe.config().put("prompt",prompt).put("readTool",readTool);
       if(workspaceText!=null)config.put("workspaceText",workspaceText);
       if(writeTool)config.put("writeTool",true);
-      if(extensions.length()>0){org.json.JSONObject guestExtensions=new org.json.JSONObject(extensions.toString());guestExtensions.remove("mcpBearer");config.put("extensions",guestExtensions);}
+      if(extensions.length()>0){org.json.JSONObject guestExtensions=new org.json.JSONObject(extensions.toString());guestExtensions.remove("mcpBearer");guestExtensions.remove("researchKey");config.put("extensions",guestExtensions);}
       if(mirror!=null){
         config.put("sessionDir","/opt/chatdemo/android-check/session");
         String routeKey=hex(MessageDigest.getInstance("SHA-256").digest(

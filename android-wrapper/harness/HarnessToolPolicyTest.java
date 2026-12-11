@@ -70,6 +70,11 @@ public final class HarnessToolPolicyTest {
     denied(()->custom.validate("bad","bash",args("command","python3 -c 'print(2+2)'","description","same","workdir","..")));
     custom.approve(custom.validate("s","bash",args("command","python3 -c 'print(2+2)'","description","calculate")));
     denied(()->custom.enableShell("x".repeat(4097)));
+    HarnessToolPolicy research=new HarnessToolPolicy();research.enableResearch();
+    denied(()->research.consumeSearch("not approved"));
+    denied(()->research.validate("bad","web_search",args("queries",Arrays.asList("one","two"))));
+    for(int i=0;i<3;i++){String query="approved query "+i;research.approve(research.validate("search"+i,"web_search",args("queries",Arrays.asList(query))));denied(()->research.consumeSearch("changed"));denied(research::requireSearchConsumed);check(research.consumeSearch(query).equals(query));research.requireSearchConsumed();denied(()->research.consumeSearch(query));}
+    check(!research.offeredTools().contains("web_search"));
     System.out.println("HarnessToolPolicy: scope, budgets, exact edit preview, repeated result integrity PASS");
   }
 }

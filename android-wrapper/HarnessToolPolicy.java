@@ -42,6 +42,15 @@ final class HarnessToolPolicy {
   }
   private String expectedOutput;
   private final Set<String> webUrls=new LinkedHashSet<>();
+  private boolean research;
+  private int searches;
+  private String pendingQuery;
+  void enableResearch(){research=true;}
+  String consumeSearch(String exact)throws IOException{
+    if(pendingQuery==null||!pendingQuery.equals(exact))throw new IOException("SEARCH_NOT_APPROVED");
+    String value=pendingQuery;pendingQuery=null;return value;
+  }
+  void requireSearchConsumed()throws IOException{if(pendingQuery!=null)throw new IOException("SEARCH_NOT_EXECUTED");}
   void seedOutput(String value)throws IOException{if(!write||expectedOutput!=null)throw new IOException("OUTPUT_SEED_INVALID");checkText(value);expectedOutput=value;}
   void enableWeb(Collection<String> urls)throws IOException{if(urls.isEmpty()||urls.size()>6)throw new IOException("WEB_URL_LIMIT");for(String url:urls)if(!webUrls.add(url))throw new IOException("WEB_URL_INVALID");}
   private final Map<String,Action> approved=new LinkedHashMap<>();
@@ -59,6 +68,7 @@ final class HarnessToolPolicy {
     if(shellCommand!=null)names.add("bash");
     names.addAll(mcpNames);
     if(!webUrls.isEmpty())names.add("web_fetch");
+    if(research&&searches<3)names.add("web_search");
     return names;
   }
   private static String string(Map<String,?> args,String key)throws IOException{
@@ -71,6 +81,13 @@ final class HarnessToolPolicy {
   Action validate(String id,String name,Map<String,?> args)throws IOException{
     if(!id.matches("[A-Za-z0-9_-]{1,256}")||approved.containsKey(id)||!offeredTools().contains(name))
       throw new IOException("TOOL_NOT_ALLOWED");
+    if("web_search".equals(name)){
+      Object value=args.get("queries");
+      if(args.size()!=1||!(value instanceof List)||((List<?>)value).size()!=1||!(((List<?>)value).get(0) instanceof String))throw new IOException("SEARCH_QUERY_INVALID");
+      String query=(String)((List<?>)value).get(0);
+      if(query.trim().isEmpty()||!query.equals(query.trim())||query.indexOf(0)>=0||query.getBytes(StandardCharsets.UTF_8).length>1024||!StandardCharsets.UTF_8.newEncoder().canEncode(query))throw new IOException("SEARCH_QUERY_INVALID");
+      return new Action(id,name,"DeepSeek search",query,null);
+    }
     if("web_fetch".equals(name)){
       String url=string(args,"url");if(args.size()!=1||!webUrls.contains(url))throw new IOException("WEB_URL_NOT_ALLOWED");
       return new Action(id,name,url,url,null);
@@ -132,6 +149,7 @@ final class HarnessToolPolicy {
     approved.put(action.id,action);
     if(action.nextOutput!=null)expectedOutput=action.nextOutput;
     if("bash".equals(action.name))shellCommand=null;
+    if("web_search".equals(action.name)){if(pendingQuery!=null||searches>=3)throw new IOException("SEARCH_BUDGET");pendingQuery=action.preview;searches++;}
   }
   void verifyResults(Map<String,String> seen)throws IOException{
     if(!seen.keySet().equals(approved.keySet()))throw new IOException("SDK_TOOL_RESULT_MISSING");
@@ -141,7 +159,8 @@ final class HarnessToolPolicy {
       String previous=results.get(id);
       if(previous!=null&&!previous.equals(text))throw new IOException("SDK_TOOL_RESULT_CHANGED");
       boolean valid;
-      if("web_fetch".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
+      if("web_search".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
+      else if("web_fetch".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
       else if("glob".equals(a.name)||"grep".equals(a.name))valid=!text.isEmpty()&&text.getBytes(StandardCharsets.UTF_8).length<=65536;
       else if(documents.contains(a.path))valid=text.contains("/"+a.path+"</path>")&&text.contains("<type>file</type>");
       else if("skill".equals(a.name))valid=text.contains("<skill_content")&&text.length()<=65536;
