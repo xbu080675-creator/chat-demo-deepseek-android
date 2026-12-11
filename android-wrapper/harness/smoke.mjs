@@ -18,6 +18,7 @@ for (const name of lock.packages) {
 const { DeepSeekHarness } = await import(pathToFileURL(join(install,'node_modules/@deepseek-ai/dsh-sdk-client/lib/index.js')).href)
 const root = await mkdtemp(join(tmpdir(),'chatdemo-dsh-smoke-'))
 const calls = []
+const receivedPrompts = []
 const marker = 'HARNESS_SMOKE_OK'
 const model = 'chatdemo-smoke-model'
 const key = 'A'.repeat(43)
@@ -41,6 +42,7 @@ const server = createServer(async (req,res) => {
       return
     }
     calls.push(anthropic?'anthropic':'openai')
+    receivedPrompts.push(JSON.stringify(body.messages))
     res.writeHead(200,{'content-type':'text/event-stream'})
     const data = value => res.write('data: '+JSON.stringify(value)+'\n\n')
     const event = value => res.write('event: '+value.type+'\ndata: '+JSON.stringify(value)+'\n\n')
@@ -120,13 +122,18 @@ try {
         let text='';const timeout=setTimeout(()=>child.kill('SIGKILL'),120000)
         child.stdout.on('data',chunk=>{if(text.length<1048576)text+=chunk.toString('utf8')})
         child.stderr.resume();child.once('error',fail);child.once('close',code=>{clearTimeout(timeout);code===0?ok(text):fail(Error('SDK chat fixture failed: '+code))})
-        child.stdin.end(JSON.stringify({port,token:key,model,protocol,prompt:JSON.stringify([{role:'user',content:'fixture first'},{role:'assistant',content:'fixture answer'},{role:'user',content:'Return the fixed marker.'}])}))
+        child.stdin.end(JSON.stringify({port,token:key,model,protocol,prompt:JSON.stringify([{role:'user',content:'中文上下文 fixture first'},{role:'assistant',content:'fixture answer'},{role:'user',content:'Return the fixed marker.'}])}))
       })
       assert.match(output,/CHATDEMO_CHAT_RESULT /)
       assert.equal(Buffer.from(output.match(/CHATDEMO_CHAT_RESULT ([A-Za-z0-9+/=]+)/)[1],'base64').toString('utf8'),marker)
       console.log(protocol+': real SDK chat input / final result PASS')
     }
     assert.deepEqual(calls,['openai','anthropic','openai','anthropic','openai','anthropic'])
+    for (const transcript of receivedPrompts.slice(-2)) {
+      assert.ok(transcript.includes('中文上下文'))
+      assert.ok(transcript.includes('fixture answer'))
+      assert.ok(transcript.includes('Return the fixed marker.'))
+    }
   }
 } finally {
   await new Promise(ok=>{server.close(ok);server.closeAllConnections()})
