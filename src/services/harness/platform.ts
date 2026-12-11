@@ -13,6 +13,7 @@ export type HarnessPlatformInfo = {
   shellCheck?: "not-tested"|"verified"|"unavailable"|"unsafe"
   acceptanceStatus?: "not-tested"|"running"|"passed"|"failed"|"cancelled"
   acceptancePassed?: string[]
+  acceptanceDiagnostic?: string
   detail?: string
   providerStatus?: string
   providerDetail?: string
