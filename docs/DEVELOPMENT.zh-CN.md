@@ -119,3 +119,6 @@ P2：MCP、Skills、插件、文档/图片适配、角色卡/世界书、记忆�
 
 ### v0.0.31 — 真机文件系统兼容修复
 v0.0.30 构建 48699459549 成功，签名 APK artifact 约 520 MB；Android 16 / ARM64 用户截图证实安装和桥接可用、Shizuku UID2000、运行时自测 AccessDeniedException。AOSP Android16 SELinux 策略禁止普通应用建立硬链接（https://android.googlesource.com/platform/system/sepolicy/+/android16-qpr2-release/private/app_neverallows.te），旧安装器调用 Files.createLink，是高度可信的故障候选，但旧错误未记录具体路径，不能确认唯一原因。v0.0.31 在原有完整包基础上将硬链接条目转换为独立普通文件，逐字节核验长度和 SHA-256、继承权限、计入空间与进度；保留符号链接、原子安装、取消、原始 APK 签名。新布局使用 v2- 内容标识，保留旧数据；失败诊断包含阶段、操作、受限的 guest 内部路径和错误类型，不暴露宿主路径或密钥。新增 host JVM 回归测试（复制、摘要、长度、拒绝覆盖、取消、拒绝符号链接）。不要求 root 或重新授权 Shizuku。构建和真机自测仍需验证；不表示已开放真实 Agent。
+
+### v0.0.31 真机运行时里程碑
+2026-12-11：提交 fd1592cb355777a98b1548d55b630e5558041210 对应三条 CI 全部成功（APK 48701644830、ARM64 Linux 48701644991、SDK 48701644953）。用户提供 Android SDK 36 / ARM64 真机截图，运行状态“双协议自测通过 · 现实交互禁用”，可用空间 82.37 GiB，Shizuku 已授权。该状态由固定无用户凭据的 SDK fixture 双协议 PASS 且进程正常退出产生，证明此次安装、PRoot/loader、Node 和上游 SDK 本地模拟请求闭环在该设备跑通；旧 AccessDeniedException 不再出现，但无旧版精确操作日志，不能断言唯一根因。尚未验证用户网关真实请求、持久 IPC、实际工具/审批、后台生命周期及全功能 Agent UI。下一步在完整发行包基础上接入真实 SDK 会话桥接和受控用户 API 请求，继续保留普通聊天、固定签名与 main 稳定分支。
