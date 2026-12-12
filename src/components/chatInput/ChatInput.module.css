@@ -488,3 +488,10 @@
 @keyframes composerGlyphIn{from{opacity:.35;transform:scale(.72)}to{opacity:1;transform:none}}
 @keyframes composerToolIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.wrapper .textareaWrapper,.wrapper .toggles,.optionsTrigger svg{transition:none!important}}
+
+/* Reserve only the actual visible mascot strip; all action buttons remain
+   separate hit targets. Preserve approval controls on short viewports. */
+.statusBar:has(>:global(.system-mascot-compact)){min-height:76px}
+.statusBar :global(.agent-engine-pill){min-height:44px}
+.statusBar .taskHistoryTrigger{width:44px;height:44px;flex-basis:44px}
+@media(max-width:350px),(max-height:440px){.statusBar:has(>:global(.system-mascot-compact)){min-height:60px}.statusBar .taskHistoryTrigger{width:40px;height:44px;flex-basis:40px}}

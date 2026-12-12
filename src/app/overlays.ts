@@ -193,9 +193,14 @@ export function useAnimatedClose<T extends HTMLElement>(ref: RefObject<T | null>
     const node = ref.current
     if (!node || typeof node.animate !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) { latest.current(); return }
     const transform = direction === 'down' ? 'translateY(36px)' : direction === 'up' ? 'translateY(-24px)' : direction === 'left' ? 'translateX(-36px)' : direction === 'right' ? 'translateX(36px)' : 'scale(.97) translateY(8px)'
-    const a = node.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform }], { duration: 170, easing: 'cubic-bezier(.2,.7,.2,1)' })
+    const a = node.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform }], { duration: 210, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'forwards' })
     active.current = a
-    a.onfinish = () => { active.current = null; latest.current() }
+    a.onfinish = () => {
+      latest.current()
+      // Keep the exit pose through the close commit. Guarded dialogs may
+      // decline dismissal, in which case the surface returns to its rest pose.
+      requestAnimationFrame(()=>{if(active.current===a){active.current=null;a.cancel()}})
+    }
     a.oncancel = () => { active.current = null }
   }
 }

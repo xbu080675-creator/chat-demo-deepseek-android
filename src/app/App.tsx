@@ -100,11 +100,11 @@ export const App = () => {
               </Button>
             </div>
           ) : null}
+          {isMobile?<MobileHeader title={session?(session.title||t('untitledChat')):undefined}/>:null}
           <div className={styles.content}>
             {siderCollapsed ? <CollapsedSider /> : null}
             {!ready || (activeId !== null && !session) ? (
               <div className={styles.loadingView}>
-                {isMobile ? <MobileHeader /> : null}
                 <div className={styles.loadingState} role="status" aria-live="polite">
                   <span>
                     {(!ready ? initError : sessionLoadError)

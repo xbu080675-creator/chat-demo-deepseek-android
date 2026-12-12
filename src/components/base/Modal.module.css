@@ -104,3 +104,6 @@
   .close { min-width:44px; min-height:44px; margin-right:-4px; }
   .footer { margin-top:12px; }
 }
+
+.content[data-jelly-interacted],.overlay[data-jelly-interacted]{animation:none!important}
+.content[data-jelly-dragging],.overlay[data-jelly-scrim-moving]{transition:none!important}
