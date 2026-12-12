@@ -8,3 +8,5 @@
 .panel[data-jelly-interacted],.mask[data-jelly-interacted]{animation:none!important}
 .panel[data-jelly-dragging],.mask[data-jelly-scrim-moving]{transition:none!important}
 @media(prefers-reduced-motion:reduce){.panel,.mask{transition:none}}
+
+.modelPicker{display:grid;gap:6px;max-height:min(38dvh,300px);overflow:auto;overscroll-behavior:contain;padding:8px;border-radius:14px;background:var(--jelly-control)}.modelPicker input,.modelPicker button{min-height:44px;box-sizing:border-box;border:0;border-radius:10px;background:var(--jelly-solid);color:inherit;font:inherit;text-align:left;padding:8px 10px;overflow-wrap:anywhere}.modelPicker button[aria-pressed=true]{background:var(--jelly-selected)}.modelPicker button:disabled{opacity:.5}

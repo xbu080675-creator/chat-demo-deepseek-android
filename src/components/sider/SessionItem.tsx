@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import { memo, useState } from 'react'
+import { useSettings } from '../../services/settings.js'
 import { useTranslate } from '../../i18n/index.js'
 import { IconEditOutline16, IconEllipsisOutline16, IconTrashOutline16 } from '../base/icons.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
@@ -12,13 +13,16 @@ import styles from './SessionItem.module.css'
 export const SessionItem = memo(function SessionItem({
   session,
   active,
+  indicator,
   onDelete,
 }: {
   session: SessionSummary
   active: boolean
+  indicator?: 'running'|'approval'|'unread'
   onDelete: () => void
 }) {
   const t = useTranslate()
+  const zh=useSettings(s=>s.locale==='zh-CN')
   const [editing, setEditing] = useState(false)
   const displayTitle = session.title || t('untitledChat')
 
@@ -55,6 +59,7 @@ export const SessionItem = memo(function SessionItem({
         closeMobileSider()
       }}
     >
+      {indicator?<span className={styles.indicator} data-kind={indicator} role="img" aria-label={indicator==='running'?(zh?'运行中':'Running'):indicator==='approval'?(zh?'待确认':'Awaiting approval'):(zh?'未读':'Unread')}/>:null}
       <div className={styles.title}>{displayTitle}</div>
       <div className={styles.action} onClick={(event) => event.stopPropagation()}>
         <Menu

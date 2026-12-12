@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {useOverlayBack,useSwipeDismiss} from '../../app/overlays.js'
-import {useSettings,setThinking,setSearch,reasoningModeFor,searchModeFor,usesSystemKeyVault} from '../../services/settings.js'
+import {useSettings,setThinking,setSearch,setProvider,reasoningModeFor,searchModeFor,usesSystemKeyVault} from '../../services/settings.js'
 import {useChatStore} from '../../services/chat/store.js'
 import {getVisibleMessages} from '../../services/chat/branches.js'
 import {readHarnessPlatform,type HarnessPlatformInfo} from '../../services/harness/platform.js'
@@ -14,6 +14,10 @@ export function SessionControls(){
  const panel=useRef<HTMLDivElement>(null),mask=useRef<HTMLDivElement>(null)
  const zh=useSettings(s=>s.locale==='zh-CN'),engine=useSettings(s=>s.chatEngine),provider=useSettings(s=>s.provider),thinking=useSettings(s=>s.thinking),search=useSettings(s=>s.search)
  const enabled=useSettings(s=>s.harnessWorkspaceEnabled)
+ const modelIds=useSettings(s=>s.modelIds)
+ const [modelOpen,setModelOpen]=useState(false),[modelBusy,setModelBusy]=useState(false),[modelError,setModelError]=useState(''),[modelQuery,setModelQuery]=useState('')
+ const modelLock=useRef(false)
+ useEffect(()=>{if(!open){setModelOpen(false);setModelQuery('');setModelError('')}},[open])
  const activeId=useChatStore(s=>s.activeId),session=useChatStore(s=>s.activeId?s.sessionCache[s.activeId]:undefined)
  const streaming=useChatStore(s=>Object.keys(s.streaming).length>0||s.importingHistory)
  const selected=useWorkspaceSessions(s=>s.sessions.get(activeId)??EMPTY_WORKSPACE)
@@ -47,6 +51,15 @@ export function SessionControls(){
  const cached=counts?.cached,input=counts?.input
  const cacheRate=typeof cached==='number'&&typeof input==='number'&&input>0&&cached<=input?Math.round(cached/input*100)+'%':'—'
  const go=(route:Parameters<typeof openSettings>[0])=>{closeSessionControls();openSettings(route)}
+ const chooseModel=async(model:string)=>{
+   if(modelLock.current||Object.keys(useChatStore.getState().streaming).length||useChatStore.getState().importingHistory)return
+   const current=useSettings.getState();if(model===current.provider.model){setModelOpen(false);return}
+   if(!current.modelIds.includes(model))return
+   modelLock.current=true;setModelBusy(true);setModelError('')
+   try{await setProvider({...current.provider,model});setModelOpen(false);setModelQuery('')}
+   catch{setModelError(zh?'切换失败，原配置保留':'Switch failed; existing configuration retained')}
+   finally{modelLock.current=false;setModelBusy(false)}
+ }
  return <><div ref={mask} className={styles.mask} data-open={open} onClick={closeSessionControls}/>
  <aside ref={panel} className={styles.panel} data-open={open} role="dialog" aria-modal="true" aria-hidden={!open} aria-label={zh?'会话控制':'Session controls'}>
    <div className={styles.header}><strong>{zh?'会话信息':'Session information'}</strong><button type="button" aria-label={zh?'关闭':'Close'} onClick={closeSessionControls}>×</button></div>
@@ -63,7 +76,8 @@ export function SessionControls(){
      <small>{zh?'以上为实际任务记录及最近回复用量；非实时上下文占用。':'Actual journal and latest reply usage, not live context occupancy.'}{unavailable?(zh?' 任务记录暂不可用。':' Task history unavailable.'):''}</small>
    </section>
    <section className={styles.card}>
-     <button type="button" className={styles.item} onClick={()=>go('provider')}><span>{zh?'模型':'Model'}</span><strong>{provider.model}</strong><span>›</span></button>
+     <button type="button" className={styles.item} disabled={streaming||modelBusy||Boolean(runtime?.busy)} aria-expanded={modelOpen} onClick={()=>setModelOpen(v=>!v)}><span>{zh?'模型':'Model'}</span><strong>{provider.model}</strong><span>{modelOpen?'⌄':'›'}</span></button>
+     {modelOpen?<div className={styles.modelPicker}><small>{zh?'当前 API 档案的模型；切换影响全局配置，并重置思考/搜索开关。':'Models in the current API profile. Switching changes global settings and resets reasoning/search.'}</small><input type="search" value={modelQuery} onChange={e=>setModelQuery(e.currentTarget.value)} placeholder={zh?'搜索模型':'Search models'} aria-label={zh?'搜索模型':'Search models'}/>{[...new Set([provider.model,...modelIds])].filter(m=>m.toLowerCase().includes(modelQuery.trim().toLowerCase())).slice(0,100).map(model=><button type="button" key={model} aria-pressed={provider.model===model} disabled={streaming||modelBusy||Boolean(runtime?.busy)} onClick={()=>void chooseModel(model)}>{model}{provider.model===model?' ✓':''}</button>)}<button type="button" disabled={streaming||modelBusy} onClick={()=>go('provider')}>{zh?'管理模型与 API 档案':'Manage models & API profiles'}</button>{modelError?<small role="alert">{modelError}</small>:null}</div>:null}
      <button type="button" className={styles.item} disabled={streaming||!canThink} onClick={()=>setThinking(!thinking)}><span>{zh?'深度思考':'Reasoning'}</span><strong>{thinking?(zh?'开启':'On'):(zh?'关闭':'Off')}</strong><span>›</span></button>
      <button type="button" className={styles.item} disabled={streaming||!canSearch} onClick={()=>setSearch(!search)}><span>{zh?'联网搜索':'Search'}</span><strong>{search?(zh?'开启':'On'):(zh?'关闭':'Off')}</strong><span>›</span></button>
      <button type="button" className={styles.item} disabled={!canWorkspace} onClick={openCurrentWorkspace}><span>{zh?'工作区':'Workspace'}</span><strong>{enabled?(zh?'开启':'On'):(zh?'关闭':'Off')}</strong><span>›</span></button>
