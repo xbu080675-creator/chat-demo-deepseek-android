@@ -1,5 +1,7 @@
 # Android Agent 工作站｜开发总纲、架构与验收规范
 
+> **2026-12-12 路线变更：** 用户已同意基于 DSH Go 按协议二次开发。本文件保留为旧 React/Capacitor 工程技术与需求档案；关于不 Fork、独立重写的约束不再适用于新工程。新工程以 [迁移决议与接续清单](DSH-GO-MIGRATION.zh-CN.md) 为准，尚未创建新 Fork；不将旧工程数据或源码覆盖。 
+
 > 文档修订：2026-12-12（全面重写，取代原主文档的追加式组织）
 > 项目：chat-demo-deepseek-android（不是 Kiko AI）
 > 仓库：https://github.com/xbu080675-creator/chat-demo-deepseek-android
