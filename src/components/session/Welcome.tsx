@@ -14,7 +14,7 @@ export const Welcome = () => {
       {isMobile ? <MobileHeader /> : null}
       <div className={styles.welcome}>
         <div className={styles.greeting}>
-          <Mascot state="idle" />
+          {!isMobile?<Mascot state="idle" />:null}
           <span>{t('welcomeMessageChat250808')}</span>
         </div>
         <ChatInput sessionId={null} />

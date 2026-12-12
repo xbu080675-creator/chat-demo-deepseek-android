@@ -430,3 +430,61 @@
 }
 
 .featureGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.featureGrid button,.featureBack,.commandMenu button{min-height:44px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:10px;font:inherit;cursor:pointer}.featureGrid button{padding:14px 8px}.featureGrid button:disabled,.commandMenu button:disabled{opacity:.5}.featureBack{align-self:flex-start;padding:6px 12px}.commandMenu{display:grid;gap:4px;margin:4px 8px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px}.commandMenu button{text-align:left;padding:6px 10px}
+
+/* A2 motion pass: status and permission surfaces are siblings of the actual
+   composer. The mascot is anchored to the right of the status strip, never
+   mounted inside the text field or the engine toolbar. */
+.composerStack{width:100%;min-width:0;min-height:0;display:flex;flex-direction:column;gap:4px;flex-shrink:0;position:relative}
+.statusBar{display:flex;align-items:center;gap:4px;min-width:0;min-height:40px;position:relative;padding:0 3px}
+.statusBar>span[role=status]{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.statusBar>small[role=status]{min-width:0;flex:1;font-size:11px;line-height:1.3;color:var(--dsw-alias-label-secondary)}
+.statusBar:has(>:global(.system-mascot-compact)){padding-right:90px;min-height:64px}
+.statusBar>:global(.system-mascot-compact){position:absolute;right:0;bottom:0;pointer-events:none;z-index:2}
+.statusBar>:global(.system-mascot-compact)>:global(.system-mascot-canvas){width:88px;height:88px}
+.statusBar :global(.agent-engine-pill){border-radius:999px;min-height:36px;white-space:nowrap;background:var(--jelly-solid)}
+.statusBar :global(.agent-engine-pill[aria-pressed=true]){background:var(--jelly-selected)}
+.statusBar :global(.agent-engine-pill:disabled){opacity:.55}
+.statusBar .taskHistoryTrigger{border-radius:999px;background:var(--jelly-solid);width:40px;height:40px}
+.composerStack>:global(.agent-tool-card){flex:none;margin:0;padding:10px 12px;border-radius:16px;max-height:none;background:var(--jelly-solid)}
+.composerStack>:global(.agent-tool-card[data-approval=false]){padding:6px 10px;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+.composerStack>:global(.agent-tool-card[data-approval=false])>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.composerStack>:global(.agent-tool-card[data-approval=true]){max-height:min(35dvh,250px);overflow:auto;overscroll-behavior:contain}
+.optionsTrigger{display:none}
+.actionGlyph{display:grid;place-items:center;pointer-events:none}
+@media(max-width:767px){
+  .wrapper[data-compact=true]{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:end;gap:0;padding:4px;border-radius:28px;overflow:hidden;background:var(--jelly-solid);border:1px solid var(--jelly-edge);box-shadow:0 4px 16px #24354d12;max-height:none;--input-padding-top:10px;--line-height:23px}
+  .wrapper[data-compact=true]:focus-within{border-color:var(--dsw-alias-brand-primary)}
+  .wrapper[data-compact=true] .attachments,.wrapper[data-compact=true] .commandMenu{grid-column:1/-1;grid-row:auto}
+  .wrapper[data-compact=true] .optionsTrigger{display:grid;place-items:center;grid-column:1;align-self:end;width:44px;height:44px;border:0;background:var(--jelly-control);border-radius:50%;color:var(--dsw-alias-label-primary);cursor:pointer}
+  .optionsTrigger svg{transition:transform 190ms cubic-bezier(.2,.8,.2,1)}
+  .wrapper[data-options=true] .optionsTrigger svg{transform:rotate(45deg)}
+  .wrapper[data-compact=true] .textareaWrapper{grid-column:2;min-width:0;align-self:stretch;overflow:hidden;transition:height 130ms cubic-bezier(.2,.8,.2,1)}
+  .wrapper[data-compact=true] .textarea,.wrapper[data-compact=true] .mirror{padding:10px 8px 8px;min-height:44px;line-height:23px}
+  .wrapper[data-compact=true] .mirror{max-height:min(154px,29dvh)}
+  .wrapper[data-compact=true] .functionRow{display:contents}
+  .wrapper[data-compact=true] .toggles{grid-column:1/-1;grid-row: auto;order:2;display:flex;flex-wrap:wrap;gap:4px;overflow:hidden;max-height:0;opacity:0;visibility:hidden;transition:max-height 200ms cubic-bezier(.2,.8,.2,1),opacity 150ms ease,visibility 0s linear 200ms}
+  .wrapper[data-compact=true][data-options=true] .toggles{max-height:144px;opacity:1;visibility:visible;transition-delay:0s;padding-top:4px}
+  .wrapper[data-compact=true] .toggle{border-radius:999px;min-height:40px;flex:0 1 auto}
+  .wrapper[data-compact=true] .toggle.selected{background:var(--jelly-selected)}
+  .wrapper[data-compact=true] .right{grid-column:3;align-self:end;margin:0;gap:2px;order:0}
+  .wrapper[data-compact=true] .sendButton{order:0;margin:0;width:44px;height:44px}
+  .wrapper[data-compact=true] .sendButton.disabled{opacity:.35}
+  .statusBar:has(>:global(.system-mascot-compact)){min-height:64px;padding-right:84px}
+  .statusBar>:global(.system-mascot-compact)>:global(.system-mascot-canvas){width:84px;height:84px}
+  .statusBar>span[role=status]{font-size:11px}
+  .statusBar :global(.agent-engine-pill){font-size:11px;padding-inline:8px}
+}
+@media(max-width:350px),(max-height:440px){
+  .statusBar:has(>:global(.system-mascot-compact)){min-height:48px;padding-right:64px}
+  .statusBar>:global(.system-mascot-compact)>:global(.system-mascot-canvas){width:64px;height:64px}
+  .statusBar>span[role=status]{font-size:10px}
+  .composerStack>:global(.agent-tool-card[data-approval=true]){max-height:27dvh}
+}
+@media(prefers-reduced-motion:no-preference){
+  .actionGlyph{animation:composerGlyphIn 190ms cubic-bezier(.2,.8,.2,1) both}
+  .composerStack>:global(.agent-tool-card){animation:composerToolIn 190ms cubic-bezier(.2,.8,.2,1) both}
+  .optionsTrigger:active{transform:scale(.94)}
+}
+@keyframes composerGlyphIn{from{opacity:.35;transform:scale(.72)}to{opacity:1;transform:none}}
+@keyframes composerToolIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.wrapper .textareaWrapper,.wrapper .toggles,.optionsTrigger svg{transition:none!important}}

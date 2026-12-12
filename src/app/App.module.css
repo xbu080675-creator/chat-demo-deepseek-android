@@ -73,3 +73,13 @@
 .frame { background: var(--dsw-alias-bg-base); }
 
 @media(max-width:767px){.frame{background:linear-gradient(155deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 13%,var(--jelly-sidebar)),var(--jelly-environment) 65%,var(--dsw-alias-bg-base))}}
+
+/* One composited ambient layer, driven by the active conversation's real stream.
+   No full-screen live blur, image/video asset or fake thinking indicator. */
+@media(max-width:767px){
+  .main{isolation:isolate;overflow:hidden}
+  .main::before{content:'';position:absolute;inset:-20% -16% 20%;z-index:-1;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 22% 18%,color-mix(in srgb,#6fa9ed 45%,transparent),transparent 56%),radial-gradient(ellipse at 82% 40%,color-mix(in srgb,#a995ee 38%,transparent),transparent 60%),radial-gradient(ellipse at 48% 78%,color-mix(in srgb,#77c8c0 23%,transparent),transparent 62%);transform:translate3d(0,0,0);transition:opacity 480ms ease;animation:ambientDrift 7s ease-in-out infinite alternate;animation-play-state:paused}
+  .main[data-generating=true]::before{opacity:.75;animation-play-state:running}
+}
+@keyframes ambientDrift{from{transform:translate3d(-2%,0,0) scale(1)}to{transform:translate3d(4%,-3%,0) scale(1.09)}}
+@media(prefers-reduced-motion:reduce){.main::before{animation:none;transition:none}}
