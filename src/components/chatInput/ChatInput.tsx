@@ -117,6 +117,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     return()=>{observer.disconnect();wrapper.style.removeProperty('height')}
   },[isMobile])
   const togglesRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(()=>{if(togglesRef.current)togglesRef.current.inert=isMobile&&!optionsOpen},[isMobile,optionsOpen])
   const { stageRef, canvasRef } = useOpticalStage(!isMobile)
 
   useLayoutEffect(() => {
@@ -298,7 +299,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
       <div ref={stageRef} className={styles.functionRow + ' lens-stage'}>
         <canvas ref={canvasRef} className="lens-canvas" hidden aria-hidden="true" />
         {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
-        <div ref={togglesRef} className={styles.toggles} inert={isMobile&&!optionsOpen}>
+        <div ref={togglesRef} className={styles.toggles}>
           {nativeTools&&isMobile?<button type="button" className={styles.toggle} disabled={importingHistory} onClick={()=>ensureApiKey()&&fileInputRef.current?.click()}><IconPaperclipOutline16/><span>{t('uploadFile')}</span></button>:null}
           <Tooltip content={t('deactivatedThinkTooltip')}>
             <button
