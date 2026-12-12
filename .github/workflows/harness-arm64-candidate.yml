@@ -4,7 +4,10 @@ on:
   push:
     branches: ['integration/harness-android']
     paths:
-      - 'android-wrapper/harness/**'
+      # A full guest is needed only when its distribution inputs change.
+      - 'android-wrapper/harness/upstream.json'
+      - 'android-wrapper/harness/Dockerfile.candidate'
+      - 'android-wrapper/harness/build-arm64-candidate.sh'
       - '.github/workflows/harness-arm64-candidate.yml'
 permissions:
   contents: read

@@ -231,13 +231,30 @@ jobs:
         with:
           name: full-arm64-guest
           path: ${{ runner.temp }}/harness-bundle
-      - name: Build pinned native PRoot and loader
+      - name: Restore pinned native launcher build
         if: github.ref == 'refs/heads/integration/harness-android'
+        id: launcher-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/proot
+          key: harness-launcher-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('android-wrapper/harness/vendor/proot-build/**') }}
+      - name: Build pinned native PRoot and loader
+        if: github.ref == 'refs/heads/integration/harness-android' && steps.launcher-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           sdkmanager "ndk;28.2.13676358"
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/28.2.13676358"
           bash android-wrapper/harness/vendor/proot-build/build-proot-android.sh "$RUNNER_TEMP/proot"
+          (cd "$RUNNER_TEMP/proot" && sha256sum android-*-libproot*.so *-source-*.tar.gz > LAUNCHER-SHA256SUMS)
+      - name: Verify cached or freshly built launcher and source hashes
+        if: github.ref == 'refs/heads/integration/harness-android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          source android-wrapper/harness/vendor/proot-build/versions.env
+          (cd "$RUNNER_TEMP/proot" && sha256sum -c LAUNCHER-SHA256SUMS)
+          echo "$PROOT_SRC_SHA256  $RUNNER_TEMP/proot/proot-source-$PROOT_COMMIT.tar.gz" | sha256sum -c -
+          echo "$TALLOC_SHA256  $RUNNER_TEMP/proot/talloc-source-$TALLOC_VERSION.tar.gz" | sha256sum -c -
           python3 - "$RUNNER_TEMP/proot" <<'PY'
           import pathlib, re, subprocess, sys
           root = pathlib.Path(sys.argv[1])
@@ -246,6 +263,22 @@ jobs:
               loads = [line.split()[-1] for line in data.splitlines() if line.strip().startswith('LOAD ')]
               assert loads and all(int(x,16)>=16384 for x in loads), name + ': incompatible ELF alignment'
           PY
+      - name: Restore verified lossless guest representation
+        if: github.ref == 'refs/heads/integration/harness-android'
+        id: optimized-guest-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/optimized-guest
+          key: harness-optimized-v1-${{ hashFiles('android-wrapper/harness/runtime-pin.json', 'android-wrapper/harness/recompress-rootfs.py') }}
+      - name: Create lossless guest representation only on cache miss
+        if: github.ref == 'refs/heads/integration/harness-android' && steps.optimized-guest-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/optimized-guest"
+          (cd "$RUNNER_TEMP/harness-bundle" && sha256sum -c ROOTFS-SHA256SUMS)
+          python3 android-wrapper/harness/recompress-rootfs.py "$RUNNER_TEMP/harness-bundle/rootfs.zip" "$RUNNER_TEMP/optimized-guest/rootfs.zip"
+          (cd "$RUNNER_TEMP/optimized-guest" && sha256sum rootfs.zip > SHA256SUMS)
       - name: Package ARM64 guest, launcher and corresponding source provenance
         if: github.ref == 'refs/heads/integration/harness-android'
         shell: bash
@@ -253,7 +286,14 @@ jobs:
           app="$RUNNER_TEMP/chat-demo-android/android/app"
           mkdir -p "$app/src/main/assets/harness" "$app/src/main/jniLibs/arm64-v8a" "$GITHUB_WORKSPACE/runtime-source"
           (cd "$RUNNER_TEMP/harness-bundle" && sha256sum -c ROOTFS-SHA256SUMS)
-          python3 android-wrapper/harness/recompress-rootfs.py "$RUNNER_TEMP/harness-bundle/rootfs.zip" "$app/src/main/assets/harness/rootfs.zip"
+          (cd "$RUNNER_TEMP/optimized-guest" && sha256sum -c SHA256SUMS)
+          python3 - "$RUNNER_TEMP/harness-bundle/rootfs.zip" "$RUNNER_TEMP/optimized-guest/rootfs.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2]) as b:
+              assert a.namelist()==b.namelist()
+              assert a.read('__manifest.tsv')==b.read('__manifest.tsv')
+          PY
+          cp "$RUNNER_TEMP/optimized-guest/rootfs.zip" "$app/src/main/assets/harness/rootfs.zip"
           mkdir -p "$app/src/main/assets/harness/bridge"
           cp android-wrapper/harness/{smoke.mjs,real-probe.mjs,upstream.json,local-mcp.mjs} "$app/src/main/assets/harness/bridge/"
           cp android-wrapper/harness/runtime-pin.json "$app/src/main/assets/harness/"

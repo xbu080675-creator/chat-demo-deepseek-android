@@ -19,7 +19,7 @@ import { SessionControls } from '../components/session/SessionControls.js'
 import { closeSessionControls } from '../components/session/sessionControlsState.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
-import { ensureApiKey } from '../components/settings/settingsDialogState.js'
+import { RuntimeSetupGuide, RuntimeSetupProgress } from '../components/settings/RuntimeSetup.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
 import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
@@ -77,8 +77,7 @@ export const App = () => {
 
   useEffect(() => {
     void initChat()
-    // 首次打开先在设置里输入 API Key
-    ensureApiKey()
+    // RuntimeSetupGuide coordinates first-run API setup without blocking chat.
     if(!nativeUpdater())void checkForUpdate().then((update) => {
       if (update) showToast(useSettings.getState().locale === 'zh-CN' ? `发现新版本 v${update.version} · 请在设置中检查更新` : `New version v${update.version} · Check settings`)
     }).catch(() => {})
@@ -140,11 +139,13 @@ export const App = () => {
               <Welcome />
             )}
           </div>
+          <RuntimeSetupProgress />
         </main>
         <SearchPanel />
         {isMobile?<SessionControls/>:null}
       </div>
       <SettingsDialog />
+      <RuntimeSetupGuide />
       <Toast />
     </>
   )

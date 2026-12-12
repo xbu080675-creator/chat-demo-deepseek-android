@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/deepseek-ai/deepseek-harness",
+  "sourceCommit": "741a7ae1a55f760398cf93ae3fd9dbd97cb07e90",
+  "version": "0.3.0-alpha.1",
+  "node": "24.22.3",
+  "packages": [
+    "@deepseek-ai/dsh",
+    "@deepseek-ai/dsh-sdk-client"
+  ],
+  "status": "compatibility-candidate-only"
+}

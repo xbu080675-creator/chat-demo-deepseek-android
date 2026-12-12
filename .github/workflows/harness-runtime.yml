@@ -5,7 +5,10 @@ on:
     branches: [main, 'integration/harness-android']
     paths:
       - '.github/workflows/harness-runtime.yml'
-      - 'android-wrapper/harness/**'
+      - 'android-wrapper/harness/upstream.json'
+      - 'android-wrapper/harness/smoke.mjs'
+      - 'android-wrapper/harness/real-probe.mjs'
+      - 'android-wrapper/harness/local-mcp.mjs'
 permissions:
   contents: read
 jobs:

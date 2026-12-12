@@ -16,7 +16,7 @@
 - [DSH Go 功能对标矩阵](DSH-GO-FEATURE-PARITY.zh-CN.md)
 - [录屏复盘及工作站重构设计](DSH-GO-AGENT-REDESIGN.zh-CN.md)
 - [运行时技术记录](../android-wrapper/harness/RUNTIME.md)、[固定运行时清单](../android-wrapper/harness/runtime-pin.json)
-- [更新分发专项](UPDATE-DISTRIBUTION.zh-CN.md)
+- [更新分发专项](UPDATE-DISTRIBUTION.zh-CN.md)、[0.0.43 首次引导及构建复用验收](V0.0.43-ACCEPTANCE.zh-CN.md)
 - [0.0.38 验收](V0.0.38-ACCEPTANCE.zh-CN.md)、[0.0.39 验收](V0.0.39-ACCEPTANCE.zh-CN.md)、[0.0.40 验收](V0.0.40-ACCEPTANCE.zh-CN.md)、[0.0.42 验收](V0.0.42-ACCEPTANCE.zh-CN.md)
 
 专项文档中旧时间点的“未完成”“下一版本”不是实时状态。后续开发者先读本文、对应源码、分支 HEAD、CI 和最近真机反馈；每次交付更新功能矩阵及证据，不再在总纲末尾堆积每次提交。
@@ -127,6 +127,8 @@ PRoot 参考独立 MIT 项目 sorsama/dsh-mobile-runtime e5112e158954aea64ee5428
 迁移顺序：锁定 release 对应 commit、npm CLI/SDK 真实发布与完整锁、Node engines/native 模块/许可证 → 核查官方升级指南和 schema → 独立候选 runtime generation → Linux 模拟 provider 和 ARM64 fixture → Java 原生 relay/审批/usage/cancel/热重载等 → Android 离线及真机真实工具 → 签名增量测试版本。失败时旧 0.2.3-alpha.4 继续工作，不覆盖现用环境或用户数据。新旧会话数据先备份；迁移不可逆时不直接让旧引擎读新格式，需独立快照或明确恢复路径。正式 pin 只在证据通过后调整。记录实际候选版本、sha、manifest、包与测试结果。禁止本次文档提交顺手改 pin。
 
 ## 5. 本地运行时、存储与升级
+
+**2026-12-12 新决策：** 日常 APP 更新不重复重建完整运行环境；首次选择本机才后台准备，API/外观可并行配置。已有匹配 receipt 快速复用，完整离线验收手动触发，变化或故障时才重新必要检查。构建端按运行时真实输入触发专项，缓存固定 launcher 与已验证 rootfs 表示，仍保留签名及摘要校验。参考 DSH Go root_gate、onboarding_flow、RuntimeInstaller 的生命周期设计，独立实现。0.0.43 为候选，具体证据见专项；0.3.0-alpha.1 单独 Linux SDK 兼容工作流先行，生产 pin 不变。
 
 - 分离 rootfs、Node、Harness 分发、桥接及 APP UI 的版本生命周期；已安装同 generation 且验签/manifest/receipt 有效则复用，不重复下载解压。安装先空间检查、临时目录、路径/链接校验、逐文件摘要、原子切换；可停止、修复、回滚，旧运行时只在无任务且确认不再需要时清理。
 - 引擎中心：安装/启动/停止/重启、版本/架构、真实运行状态、离线自测、失败诊断、安全模式、后台设置、存储。首次使用与配置 UI 并行，普通/远程模式不强制本地安装。实验性快速启动须独立验证，不盲目复用 DSH Go 的补丁或 tawcroot。

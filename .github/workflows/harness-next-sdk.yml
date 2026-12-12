@@ -1,0 +1,42 @@
+name: Harness next SDK compatibility (no runtime replacement)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['integration/harness-android']
+    paths:
+      - '.github/workflows/harness-next-sdk.yml'
+      - 'android-wrapper/harness/candidate-upstream.json'
+permissions:
+  contents: read
+jobs:
+  next-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.22.3
+      - name: Resolve candidate packages separately from pinned guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./android-wrapper/harness/candidate-upstream.json').version")
+          prefix="$RUNNER_TEMP/dsh-next"
+          mkdir -p "$prefix" "$RUNNER_TEMP/next-fixture"
+          cp android-wrapper/harness/*.mjs "$RUNNER_TEMP/next-fixture/"
+          cp android-wrapper/harness/candidate-upstream.json "$RUNNER_TEMP/next-fixture/upstream.json"
+          cd "$prefix"
+          npm init -y >/dev/null
+          npm install --save-exact --engine-strict --no-audit --no-fund "@deepseek-ai/dsh@$version" "@deepseek-ai/dsh-sdk-client@$version"
+      - name: Existing real SDK fixture against candidate (local mock provider only)
+        run: timeout --kill-after=10s 480s node "$RUNNER_TEMP/next-fixture/smoke.mjs" "$RUNNER_TEMP/dsh-next" --verify-probe
+      - name: Retain candidate dependency resolution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-sdk-dependency-resolution
+          path: ${{ runner.temp }}/dsh-next/package-lock.json
+          if-no-files-found: warn

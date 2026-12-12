@@ -39,6 +39,7 @@ import { openSettings } from './settingsDialogState.js'
 import './settings-hub.css'
 import { StorageSettings } from './StorageSettings.js'
 import { HarnessSettings } from './HarnessSettings.js'
+import { RuntimeSetupProgress } from './RuntimeSetup.js'
 import { UpdateSettings } from './UpdateSettings.js'
 import styles from './Settings.module.css'
 
@@ -87,6 +88,7 @@ const SettingsContent = ({historyImport}:{historyImport:ReturnType<typeof useHis
   return <>
     <Modal title={page?(zh?page.zh:page.en):t('settings')} closable className={clsx(styles.dialog,'settings-hub')} mainClassName={styles.dialogMain} onClose={dismiss} onBack={section==='home'?undefined:()=>{if(!historyDelete.busy)openSettings('home')}}>
       <div ref={contentRef} className={clsx(styles.content,'settings-hub-content')}>
+        <RuntimeSetupProgress />
         {section==='home'?<>
           <div className="settings-overview"><div className="settings-overview-mark"><HubIcon name="agent"/></div><div><strong>{zh?'AI 工作站':'AI workstation'}</strong><small>{engine==='harness'?'Harness · '+(zh?'Agent':'Agent'):(zh?'普通聊天':'Direct chat')} · v{APP_VERSION}</small><small>{hasKey?model:(zh?'尚未配置 API':'API not configured')}</small></div></div>
           <input className="settings-search" type="search" aria-label={zh?'搜索设置':'Search settings'} placeholder={zh?'搜索设置…':'Search settings…'} value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
