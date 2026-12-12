@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { Modal } from '../base/Modal.js'
 import { Button } from '../base/Button.js'
-import { useSettings } from '../../services/settings.js'
+import { setChatEngine, useSettings } from '../../services/settings.js'
+import { initialRuntimeAction, runtimeSetupProgress } from '../../services/harness/setup.js'
 import { readHarnessPlatform, startHarnessCheck, type HarnessPlatformInfo } from '../../services/harness/platform.js'
 import { ensureApiKey, openSettings } from './settingsDialogState.js'
 import './runtime-setup.css'
@@ -37,17 +38,14 @@ export function RuntimeSetupGuide() {
       try {
         const info = await readHarnessPlatform()
         if (!active) return
-        if (info?.bundled && !info.installedRuntime && info.busy) {
+        const settings = useSettings.getState()
+        const action = initialRuntimeAction(info, savedChoice(), Boolean(settings.apiKey), settings.chatEngine)
+        if (action === 'wait') {
           timer = window.setTimeout(() => void inspect(), 350)
           return
         }
-        const settings = useSettings.getState()
-        if (info?.bundled && !info.installedRuntime && !info.busy &&
-            (!savedChoice() && !settings.apiKey || settings.chatEngine === 'harness')) {
-          setShow(true)
-        } else {
-          ensureApiKey()
-        }
+        if (action === 'choose') setShow(true)
+        else ensureApiKey()
       } catch {
         if (active) ensureApiKey()
       }
@@ -81,6 +79,7 @@ export function RuntimeSetupGuide() {
     if (chosen.current) return
     chosen.current = true
     remember(choice)
+    if (choice === 'direct') setChatEngine('direct')
     setShow(false)
     if (choice === 'local') {
       useSetup.setState({ visible: true, info: null, error: false })
@@ -117,11 +116,7 @@ export function RuntimeSetupProgress() {
   const zh = useSettings(s => s.locale === 'zh-CN')
   const { visible, info, error } = useSetup()
   if (!visible) return null
-  const ready = info?.runtimeState === 'smoke-passed' && !info.busy
-  const failed = error || (!!info && !info.busy && !ready)
-  const bytes = info?.runtimeState === 'installing' || info?.runtimeState === 'copying-links'
-  const total = bytes ? info?.totalBytes ?? 0 : 0
-  const completed = Math.max(0, Math.min(total, info?.completedBytes ?? 0))
+  const { ready, failed, total, completed } = runtimeSetupProgress(info, error)
   const labels: Record<string, [string, string]> = {
     verifying: ['检查运行时清单', 'Checking manifest'],
     installing: ['解压运行环境', 'Extracting runtime'],
