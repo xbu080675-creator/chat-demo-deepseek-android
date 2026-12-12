@@ -57,8 +57,20 @@ export function mcpConfig(url:string,tools:string):Pick<HarnessExtensions,'mcpUr
   return {mcpUrl:u.href,mcpTools:names}
 }
 
-type DeviceBridge={readDisplay?:(options:{confirmed:boolean})=>Promise<unknown>;openDeveloperOptions?:()=>Promise<void>}
+type DeviceBridge={readBattery?:(options:{confirmed:boolean})=>Promise<unknown>;readDisplay?:(options:{confirmed:boolean})=>Promise<unknown>;openDeveloperOptions?:()=>Promise<void>}
 function deviceBridge():DeviceBridge|undefined{return (window as Window & {Capacitor?:{Plugins?:{ChatDemoDevice?:DeviceBridge}}}).Capacitor?.Plugins?.ChatDemoDevice}
+export async function readDeviceBattery():Promise<string>{
+  const bridge=deviceBridge();if(!bridge?.readBattery)throw Error('BATTERY_UNAVAILABLE')
+  const value=await bridge.readBattery({confirmed:true})
+  if(!value||typeof value!=='object')throw Error('BATTERY_INVALID')
+  const v=value as Record<string,unknown>
+  if(v.backend!=='android-battery'||typeof v.percent!=='number'||!Number.isInteger(v.percent)||v.percent<0||v.percent>100||
+    typeof v.status!=='string'||!['charging','discharging','not-charging','full','unknown'].includes(v.status)||
+    typeof v.health!=='string'||!['good','overheat','cold','dead','over-voltage','failure','unknown'].includes(v.health))throw Error('BATTERY_INVALID')
+  const temp=v.temperatureC
+  return 'Backend: Android BatteryManager\nBattery: '+v.percent+'%\nStatus: '+v.status+'\nHealth: '+v.health+
+    (typeof temp==='number'&&Number.isFinite(temp)&&temp>=-50&&temp<=150?'\nTemperature: '+temp.toFixed(1)+' C':'\nTemperature: unavailable')
+}
 export async function readDeviceDisplay():Promise<string>{
   const bridge=deviceBridge();if(!bridge?.readDisplay)throw Error('DEVICE_UNAVAILABLE')
   const value=await bridge.readDisplay({confirmed:true})

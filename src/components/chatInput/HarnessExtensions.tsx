@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { newLibraryId,loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,validateShellCommand,validateMcpBearer,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
+import { newLibraryId,loadLibrary,saveLibrary,parseSkillName,retrieveKnowledge,mcpConfig,shellCommands,readDeviceDisplay,readDeviceBattery,openDeviceDeveloperOptions,selectedDocuments,readDocumentFile,loadMcpPresets,saveMcpPresets,discoverMcp,selectedWebUrls,validateShellCommand,validateMcpBearer,type McpDiscovery,type McpPreset,type HarnessExtensions,type LibraryEntry } from '../../services/harness/extensions.js'
 import { readWorkspaceText } from '../../services/harness/workspaceInput.js'
 import { LocalAdbPanel } from './LocalAdbPanel.js'
 import styles from './ChatInput.module.css'
@@ -99,7 +99,9 @@ export function HarnessExtensionsPanel({zh,query,shellVerified,value,onChange}:{
       {value.shellCommand?<><pre className={styles.toolPreview}>{value.shellCommand}</pre><button type="button" onClick={()=>onChange({...value,shellCommand:undefined})}>{zh?'取消命令':'Deselect command'}</button></>:null}
       </fieldset>
     </details>
-    <details><summary>{zh?'设备 · Shizuku / ADB':'Device · Shizuku / ADB'}</summary>
+    <details><summary>{zh?'设备诊断 · 电量 / Shizuku / ADB':'Device diagnostics · Battery / Shizuku / ADB'}</summary>
+      <small>{zh?'电量通过 Android 系统公开接口读取，不需要 Shell 或 Shizuku；选用后仍需单次批准 Agent 读取快照。':'Battery uses public Android APIs, no Shell or Shizuku. Agent access to the selected snapshot still requires approval.'}</small>
+      <button type="button" disabled={deviceBusy} onClick={async()=>{if(!window.confirm(zh?'读取当前电池状态并选入本轮工作区？':'Read battery status and select it for this turn?'))return;setDeviceBusy(true);setError('');try{const text=await readDeviceBattery();onChange({...value,deviceText:text})}catch{setError(zh?'无法获取真实电池状态。':'Actual battery status unavailable.')}finally{setDeviceBusy(false)}}}>{deviceBusy?(zh?'查询中':'Querying'):(zh?'读取电量与电池状态':'Read battery status')}</button>
       <small>{zh?'Shizuku 已授权后可真实读取屏幕尺寸与密度。仅查询，不修改设置；数据选用后仍需 Agent 读取审批。ADB 独立本机配对入口见下方。':'After Shizuku authorization, read actual display size and density. No settings changes. Agent read approval is still required. The local ADB pairing panel is below.'}</small>
       <button type="button" disabled={deviceBusy} onClick={async()=>{if(!window.confirm(zh?'允许通过 Shizuku 查询当前屏幕尺寸与密度？':'Allow Shizuku to query current display size and density?'))return;setDeviceBusy(true);setError('');try{const text=await readDeviceDisplay();onChange({...value,deviceText:text})}catch{setError(zh?'设备查询失败：请检查 Shizuku 服务和授权。':'Device query failed; check Shizuku service and permission.')}finally{setDeviceBusy(false)}}}>{deviceBusy?(zh?'查询中':'Querying'):(zh?'读取设备显示信息':'Read display information')}</button>
       {value.deviceText?<><pre className={styles.toolPreview}>{value.deviceText}</pre><button type="button" onClick={()=>onChange({...value,deviceText:undefined})}>{zh?'取消选用':'Deselect'}</button></>:null}
